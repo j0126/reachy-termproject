@@ -2,16 +2,21 @@
 
 HRI 텀프로젝트 3조. Reachy Mini가 손님을 감지하고 음성·시선·모션·터치스크린(Raspberry Pi 4 + Touch Display 2)·모의 카드 슬롯으로 카페 주문을 인사부터 주문번호까지 안내합니다.
 
-- 설계와 일정: [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
-- Pi 4 키오스크 설치: [pi_agent/SETUP_PI4.md](pi_agent/SETUP_PI4.md)
+- **보고서·발표 자료를 만든다면 먼저**: [docs/report_guide.md](docs/report_guide.md) (설계 이유, 11/29 실제 로봇 시연에서 고친 것과 수치, 수치 출처, 슬라이드·보고서 구성안)
+- 설계와 날짜별 진행 기록: [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
+- 실제 로봇·두뇌 PC 준비: [docs/desktop_check.md](docs/desktop_check.md) / Pi 4 키오스크 설치: [pi_agent/SETUP_PI4.md](pi_agent/SETUP_PI4.md)
+- 평가 절차·설문: [docs/evaluation_protocol.md](docs/evaluation_protocol.md) / 11/29 시연 결과 원자료: [results/1129/](results/1129/)
 
 ## 구성
 
 ```
- Reachy Mini Wireless (192.168.0.15)          두뇌 PC (데스크톱)                       Raspberry Pi 4
+ Reachy Mini Wireless (192.168.0.15)          두뇌 PC (NVIDIA 노트북, 192.168.0.17)                 Raspberry Pi 4 (192.168.0.18)
  카메라·마이크·스피커·모션  ◀── SDK ──▶  인식 → 사람 상태 → 주문 FSM → 행동  ◀── WebSocket ──▶  Touch Display 2 (Chromium)
-                                       FastAPI 서버 :8000 (/kiosk, /operator)                 카드 슬롯 GPIO 에이전트
+                                       규칙 NLU (+ 못 알아들은 말만 로컬 LLM :8091)              카드 슬롯 GPIO 에이전트
+                                       FastAPI 서버 :8000 (/kiosk, /operator, /stage)
 ```
+
+- **대화**: 주문 흐름(FSM)·가격·재고는 규칙이 정합니다. 규칙이 못 알아들은 말과 여러 메뉴를 한 번에 말한 주문만 로컬 LLM(llama.cpp + Gemma 4 E4B, 인터넷 불필요)이 메뉴로 검증된 의도 JSON으로 바꿉니다. LLM이 없거나 꺼져 있어도 규칙만으로 돕니다 (`[llm] enabled`).
 
 로봇 없이도 **mock 로봇**과 **오퍼레이터 패널(시뮬레이터)**로 전체 주문 흐름이 끝까지 돕니다 (1단계). 실제 로봇 백엔드(2단계)는 HW2(얼굴 인식)·HW3(음성)·HW4(모션) 코드를 연결 하나로 묶어 `reachy_cafe/robot/`에 있고, 같은 인터페이스(`reachy_cafe/behavior/robot_api.py`)로 갈아 끼웁니다.
 
@@ -65,7 +70,8 @@ uv pip install -e ".[dev]"
 | 사전 점검 | `preflight` (2) | 로봇은 읽기만: OS 조건, 패키지, GStreamer WebRTC, HW 파일, 모델 실제 실행, daemon·미디어·네트워크 |
 | 연결 점검 | `spike` (3) | 카메라 fps, 얼굴, 마이크·TTS, "아메리카노 주세요" 인식, 시선 + Aha! + 효과음 + 동시 TTS, 라벨 지연 측정 |
 | 배치 보정 | `calibrate` (4) | 화면·카드 슬롯 위치를 로봇 시선으로 맞추고 고개 방향 부호·임계값 측정 → `config/calibration.toml` |
-| 실행 | `kiosk` (5) | 실제 로봇으로 키오스크 (`config/calibration.toml`이 있으면 함께 적용) |
+| 실행 | `kiosk` (5) | 실제 로봇으로 키오스크 (`config/calibration.toml`이 있으면 함께 적용). LLM 서버가 없으면 같이 띄우고 끝날 때 끔 |
+| LLM 서버만 | `llm` (9) | llama.cpp `llama-server` + Gemma 4 E4B Q4_0 (포트 8091). 실행 파일·모델이 없으면 규칙 NLU만으로 실행 |
 
 OS별로 다른 점:
 - **Windows**: GStreamer가 pip 패키지(gstreamer-bundle)에 들어 있어 바로 됩니다. PowerShell에서는 `.\start_windows.bat <명령>`
@@ -87,6 +93,18 @@ git clone https://github.com/j0126/reachy-termproject.git termproject
 - 처음 실행할 때 Whisper(large-v3-turbo)와 Supertonic 모델을 내려받습니다 (HW3를 돌린 PC면 캐시에 이미 있음). 고정 문장 TTS는 `assets/tts_cache`에 미리 합성해 둡니다.
 - 로봇 연결이 안 되면 mock 로봇으로 바뀌고 오류를 로그에 남깁니다 (화면·오퍼레이터 패널은 계속 동작). 카메라·음성·모션은 따로 실패합니다: 카메라가 안 되면 오퍼레이터의 얼굴 프리셋, 음성이 안 되면 화면과 텍스트 입력, 모션이 안 되면 음성·화면만으로 진행합니다. 채널 상태(모션·음성·카메라 ✓/✗, ASR·TTS 로딩 중)는 오퍼레이터 패널의 "상태 → 채널"에 보입니다.
 - 마이크 없이 말하기만 쓰려면 `[speech] asr = "text"` (발화는 오퍼레이터 패널에서 입력).
+- **카메라 썸네일**: 오퍼레이터 패널에 얼굴 인식이 보는 카메라 영상(240 px, 5 fps, 얼굴 박스, 주 손님은 주황)이 나오고, 청중 화면에는 흐리게 나옵니다(`/stage?raw=1`이면 원본). 주소는 `/camera.jpg?blur=0|1`, 저장하지 않고 보여 주기만 합니다.
+- **LLM 보조 해석 준비** (두뇌 PC에서 한 번): llama.cpp 공식 Windows CUDA 빌드를 `config/default.toml`의 `[llm_server] exe` 경로에 풀고, 모델 `ggml-org/gemma-4-E4B-it-GGUF`의 `gemma-4-E4B-it-Q4_0.gguf`를 Hugging Face 캐시에 받아 둡니다(HW3 A0와 같은 구성). GPU 메모리는 Whisper large-v3-turbo와 합쳐 8 GB 안에 들어갑니다.
+
+### 모션 기록과 분석
+
+실제 로봇으로 실행하면 보낸 모션 명령과 로봇이 보낸 실제 자세가 `logs/<실행 시각>/motion_cmd.csv`·`motion_meas.csv`에 남습니다 (`[logging] record_motion`). 실행이 끝난 뒤 (폴더를 빼면 기록이 있는 마지막 실행):
+
+```powershell
+.venv\Scripts\python -X utf8 tools\motion_replay.py logs\<실행 시각>
+```
+
+명령-실측 추종 오차(지연 보정), 상태 끊김, 튐, 안테나 떨림, MuJoCo 충돌 형상으로 잰 머리-몸통 간격을 그 순간의 FSM 상태·말·자세와 함께 출력하고 `motion_report.json`으로 저장합니다. LLM 보조 해석은 `tools\llm_eval.py`로 시연 문장을 다시 돌려 봅니다.
 
 ### 로봇 없이 MuJoCo 시뮬로 모션 경로 확인
 
@@ -110,24 +128,26 @@ MuJoCo 시뮬 daemon을 127.0.0.1에 띄워 실제 SDK 경로(명령 전송·상
 
 | 경로 | 내용 |
 |---|---|
-| `reachy_cafe/dialogue/` | 메뉴·장바구니(`menu.py`), 규칙 기반 NLU(`nlu.py`), 추천(`recommender.py`), 문장 템플릿(`nlg.py`), 주문 FSM(`fsm.py`) |
+| `reachy_cafe/dialogue/` | 메뉴·장바구니(`menu.py`), 규칙 기반 NLU(`nlu.py`), LLM 보조 해석(`llm_nlu.py`), 추천(`recommender.py`), 문장 템플릿(`nlg.py`), 주문 FSM(`fsm.py`) |
 | `reachy_cafe/perception/` | 사람 상태 추정(`human_state.py`), 시뮬레이션 얼굴(`sim.py`) |
 | `reachy_cafe/behavior/` | Act 정의, 채널별 타이밍(`manager.py`), 모션 시간표(`motion_catalog.py`), mock 로봇, 로봇 인터페이스 |
-| `reachy_cafe/robot/` | 실제 로봇: 공유 연결(`connection.py`), 모션·시선(`motion.py`, HW4 MotionService 확장), 모션 라이브러리(`motion_library.py`, HW4 모션 + 카페 모션), 음성(`speech.py`, HW3 VAD·Whisper·Supertonic), 카메라(`vision.py`, HW2 FaceLandmarker 확장), 묶음(`real.py`) |
+| `reachy_cafe/robot/` | 실제 로봇: 공유 연결(`connection.py`), 모션·시선(`motion.py`, HW4 MotionService 확장), 모션 라이브러리(`motion_library.py`, HW4 모션 + 카페 모션), 음성(`speech.py`, HW3 VAD·Whisper·Supertonic), 카메라(`vision.py`, HW2 FaceLandmarker 확장, 카메라 썸네일), 모션 기록(`motion_record.py`), 묶음(`real.py`) |
 | `motions/` | 카페에서 더한 모션 (HW4 YAML 형식): `greeting` 손님 인사 (expressive·neutral, 초안 `draft: true`) |
 | `vendor/` | HW 코드 복사본: `hw3/`(HW3 `reachy_s2s` + 설정), `hw4/`(HW4 `reachy_motion` + 모션 YAML·효과음). `tools/vendor_hw.py`로 원본에서 복사 |
 | `models/` | HW2 얼굴 모델 `face_landmarker.task` (MediaPipe) |
 | `reachy_cafe/asr_server.py` | 음성 인식 서버: GPU 없는 현장 PC가 `asr = "remote"`로 데스크톱 GPU에 인식을 맡길 때 데스크톱에서 실행 |
-| `tools/` | 데스크톱 사전 점검(`preflight.py`), 실제 로봇 연결 점검·배치 보정(`spike_connection.py`), MuJoCo 시뮬 점검(`sim_check.py`), 인사 모션 시뮬 영상(`greeting_video.py`, HW4 가상환경으로 실행), 데스크톱 묶음(`make_bundle.py`), 평가 로그 집계(`analyze_logs.py`) |
-| `results/` | 만든 결과물: 인사 모션 시뮬 영상(`videos/`), 화면 캡처(`gui/`). 데스크톱 묶음에는 넣지 않음 |
+| `reachy_cafe/llm_server.py` | 로컬 LLM 서버(llama.cpp + Gemma 4 E4B) 실행. 키오스크가 자동으로 띄우거나 시작 스크립트 `llm` |
+| `tools/` | 데스크톱 사전 점검(`preflight.py`), 실제 로봇 연결 점검·배치 보정(`spike_connection.py`), MuJoCo 시뮬 점검(`sim_check.py`), 인사 모션 시뮬 영상(`greeting_video.py`, HW4 가상환경으로 실행), 데스크톱 묶음(`make_bundle.py`), 평가 로그 집계(`analyze_logs.py`), 모션 기록 분석(`motion_replay.py`), LLM 보조 해석 평가(`llm_eval.py`), 측정 도우미(`robot_measure.py`) |
+| `results/` | 만든 결과물: 인사 모션 시뮬 영상(`videos/`), 화면 캡처(`gui/`), 11/29 실제 로봇 시연 모션 지표·LLM 평가(`1129/`). 데스크톱 묶음에는 넣지 않음 |
+| `docs/` | 보고서·발표 안내(`report_guide.md`), 두뇌 PC 준비(`desktop_check.md`), 평가 절차(`evaluation_protocol.md`) |
 | `reachy_cafe/kiosk_server/` | FastAPI + WebSocket (`/ws/ui`, `/ws/device`, `/ws/operator`) |
-| `kiosk_ui/` | 키오스크 화면(`index.html`, `app.js`, `style.css`), 오퍼레이터 패널(`operator.html`, `operator.js`) |
+| `kiosk_ui/` | 키오스크 화면(`index.html`, `app.js`, `style.css`), 오퍼레이터 패널(`operator.html`, `operator.js`), 청중 화면(`stage.html`, `stage.js`) |
 | `pi_agent/` | Pi 4 카드 슬롯 에이전트, 키오스크 자동 실행, 설치 스크립트 |
 | `config/` | `default.toml`(데스크톱·로봇 기준), `dev_laptop.toml`(mock), `sim.toml`(MuJoCo 시뮬 로봇), `menu.json`, `calibration.toml`(데스크톱에서 잰 보정 값, 생기면) |
 | `start_windows.bat`, `start_mac.command`, `start_linux.sh` | OS별 시작 스크립트 (메뉴 / 명령: setup preflight spike calibrate kiosk mock sim test) |
 | `scripts/` | 리눅스 GStreamer webrtc 플러그인 준비(`linux_gstreamer_webrtc.sh`) |
-| `tests/` | NLU·추천·문장·사람 상태·FSM 시나리오(S1–S3, 실패 F1–F7)·자연스러움과 직원 안내(`test_naturalness.py`)·행동 타이밍·인사 모션(`test_greeting.py`)·앱 라우팅(`test_app.py`)·화면 파일 캐시(`test_server.py`)·원격 음성 인식과 CPU 대비책(`test_remote_asr.py`)·Pi 카드 에이전트의 켜진 직후 가짜 '카드 넣음' 방지(`test_card_agent.py`)·로봇 연결 순서(`test_connection.py`)·평가 집계 테스트 |
-| `logs/` | 실행마다 `events.jsonl` (보고서 수치와 실패 분석용) |
+| `tests/` | NLU·추천·문장·사람 상태·FSM 시나리오(S1–S3, 실패 F1–F7)·자연스러움과 직원 안내(`test_naturalness.py`)·행동 타이밍·인사 모션(`test_greeting.py`)·앱 라우팅(`test_app.py`)·화면 파일 캐시(`test_server.py`)·원격 음성 인식과 CPU 대비책(`test_remote_asr.py`)·Pi 카드 에이전트의 켜진 직후 가짜 '카드 넣음' 방지(`test_card_agent.py`)·로봇 연결 순서(`test_connection.py`)·평가 집계·11/29 실제 로봇 시연 뒤 수정(`test_field_fixes_1129.py`)·의도가 읽히는 행동(`test_hri_cues.py`)·머리-몸통 간격(`test_head_body_clearance.py`, MuJoCo)·LLM 보조 해석(`test_llm_nlu.py`)·모션 기록(`test_motion_record.py`) 테스트 (11/29 기준 352개) |
+| `logs/` | 실행마다 `events.jsonl`(대화·상태·행동 이벤트), `speech_events.jsonl`, 실제 로봇이면 `motion_cmd.csv`·`motion_meas.csv`·`llm_server.log`. git에 올리지 않음 (보고서용 수치는 `results/`로 옮김) |
 
 ## 평가 (참가자 10명)
 

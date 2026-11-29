@@ -1,0 +1,4 @@
+﻿session,label,span_s,cmd_hz,lag_ms,track_deg_median,track_deg_p95,track_deg_max,stalls_over_100ms,jumps,antenna_jitter_moving_deg_per_sample,clearance_cmd_min_mm,clearance_meas_min_mm,clearance_meas_episodes
+20261129_192021,"1차 19:20 (수정 전)",128.3,45.8,450,3.59,24.52,47.73,15,0,0.064,,,
+20261129_193454,"2차 19:34 (시선 데드밴드·안테나 떨림 수정 뒤)",121.1,28.0,180,5.77,9.38,27.21,1,0,0.022,3.11,2.16,0
+20261129_202654,"3차 20:26 (의도가 읽히는 행동 적용 뒤, 인사 숙임 줄이기 전)",265.8,23.9,200,4.65,7.64,13.95,6,0,0.02,3.1,1.83,3

@@ -1,0 +1,161 @@
+{
+ "folder": "logs/20261129_202654",
+ "commands": {
+  "n": 6359,
+  "span_s": 265.8,
+  "hz": 23.9,
+  "sources": {
+   "aha_recommend:expressive": 191,
+   "failure:expressive": 201,
+   "gaze": 5266,
+   "greeting:expressive": 459,
+   "success:expressive": 242
+  }
+ },
+ "measured": {
+  "joints": 13393,
+  "head": 13393
+ },
+ "stalls": [
+  {
+   "at": 9.08,
+   "gap_ms": 969,
+   "context": "출처=gaze"
+  },
+  {
+   "at": 266.58,
+   "gap_ms": 266,
+   "context": "출처=gaze 상태=GREET 자세=listening 말=\"안녕하세요! 주문 도와드릴까요?\""
+  },
+  {
+   "at": 256.89,
+   "gap_ms": 250,
+   "context": "출처=gaze 상태=DONE"
+  },
+  {
+   "at": 187.39,
+   "gap_ms": 125,
+   "context": "출처=gaze 상태=CART"
+  },
+  {
+   "at": 32.95,
+   "gap_ms": 110,
+   "context": "출처=gaze 상태=MENU"
+  },
+  {
+   "at": 260.61,
+   "gap_ms": 109,
+   "context": "출처=gaze 상태=IDLE 힐끗보기=screen(0.8s 전)"
+  }
+ ],
+ "stall_count": 6,
+ "stall_ms_p99": 32.0,
+ "jumps": [],
+ "jump_count": 0,
+ "antenna_jitter": {
+  "windows": 196,
+  "head_still_deg_per_sample": 0.01,
+  "head_moving_deg_per_sample": 0.02,
+  "head_moving_share": 0.98
+ },
+ "tracking": {
+  "lag_ms": 200,
+  "deg_median": 4.65,
+  "deg_p95": 7.64,
+  "deg_max": 13.95,
+  "mm_p95": 4.42,
+  "episodes": [
+   {
+    "start": 135.33,
+    "end": 135.53,
+    "peak": 13.95,
+    "at": 135.36,
+    "context": "출처=gaze 상태=RECOMMEND 자세=listening 말=\"자몽 허니 티는 어떠세요? 카페인이 없고 상\""
+   },
+   {
+    "start": 265.59,
+    "end": 266.3,
+    "peak": 12.4,
+    "at": 266.05,
+    "context": "출처=gaze 상태=GREET 자세=listening 말=\"안녕하세요! 주문 도와드릴까요?\""
+   },
+   {
+    "start": 37.36,
+    "end": 41.53,
+    "peak": 12.28,
+    "at": 37.78,
+    "context": "출처=gaze 상태=CART 자세=tilt 말=\"아이스 아메리카노 세 잔, 따뜻한 카페라떼 \""
+   },
+   {
+    "start": 153.49,
+    "end": 154.3,
+    "peak": 12.03,
+    "at": 153.83,
+    "context": "출처=gaze 상태=CART 힐끗보기=screen(1.3s 전) 자세=listening 말=\"아이스 자몽 허니 티 라지 한 잔, 5,50\""
+   },
+   {
+    "start": 251.55,
+    "end": 251.69,
+    "peak": 12.03,
+    "at": 251.58,
+    "context": "출처=gaze 상태=DONE 말=\"주문번호는 4예요. 맛있게 드세요!\""
+   },
+   {
+    "start": 113.36,
+    "end": 113.48,
+    "peak": 10.96,
+    "at": 113.41,
+    "context": "출처=gaze 상태=MENU 힐끗보기=screen(1.6s 전) 말=\"메뉴를 보여 드릴게요. 천천히 보시고 말씀하\""
+   },
+   {
+    "start": 243.42,
+    "end": 244.67,
+    "peak": 10.86,
+    "at": 243.99,
+    "context": "출처=gaze 상태=PAY_PROCESSING 자세=thinking 말=\"결제 중이에요. 잠시만 기다려 주세요.\""
+   },
+   {
+    "start": 166.03,
+    "end": 166.12,
+    "peak": 10.46,
+    "at": 166.06,
+    "context": "출처=gaze 상태=CART 힐끗보기=screen(1.7s 전) 자세=listening 말=\"아이스 자몽 허니 티 한 잔, 5,000원이\""
+   }
+  ],
+  "episode_count": 79
+ },
+ "clearance_cmd": {
+  "min_mm": 3.1,
+  "p01_mm": 6.36,
+  "episodes": [],
+  "episode_count": 0
+ },
+ "clearance_meas": {
+  "min_mm": 1.83,
+  "p01_mm": 4.9,
+  "episodes": [
+   {
+    "start": 14.52,
+    "end": 14.7,
+    "peak": 1.83,
+    "at": 14.65,
+    "context": "출처=greeting:expressive 상태=GREET 자세=perk_up 말=\"안녕하세요! 주문 도와드릴까요?\""
+   },
+   {
+    "start": 103.54,
+    "end": 103.69,
+    "peak": 1.87,
+    "at": 103.63,
+    "context": "출처=greeting:expressive 상태=GREET 자세=perk_up 말=\"안녕하세요! 주문 도와드릴까요?\""
+   },
+   {
+    "start": 263.39,
+    "end": 263.47,
+    "peak": 1.95,
+    "at": 263.43,
+    "context": "출처=greeting:expressive 상태=GREET 자세=perk_up 말=\"안녕하세요! 주문 도와드릴까요?\""
+   }
+  ],
+  "episode_count": 3
+ }
+}

@@ -1,0 +1,134 @@
+{
+ "folder": "logs/20261129_192021",
+ "commands": {
+  "n": 5881,
+  "span_s": 128.3,
+  "hz": 45.8,
+  "sources": {
+   "gaze": 5735,
+   "greeting:expressive": 146
+  }
+ },
+ "measured": {
+  "joints": 6684,
+  "head": 6684
+ },
+ "stalls": [
+  {
+   "at": 11.86,
+   "gap_ms": 860,
+   "context": "출처=gaze"
+  },
+  {
+   "at": 121.16,
+   "gap_ms": 266,
+   "context": "출처=gaze 상태=CART"
+  },
+  {
+   "at": 6.69,
+   "gap_ms": 219,
+   "context": "출처=gaze"
+  },
+  {
+   "at": 19.62,
+   "gap_ms": 203,
+   "context": "출처=greeting:expressive 상태=GREET 자세=perk_up"
+  },
+  {
+   "at": 12.72,
+   "gap_ms": 156,
+   "context": "출처=gaze"
+  },
+  {
+   "at": 18.5,
+   "gap_ms": 140,
+   "context": "출처=gaze 상태=GREET 힐끗보기=screen(2.3s 전) 자세=perk_up"
+  },
+  {
+   "at": 8.67,
+   "gap_ms": 125,
+   "context": "출처=gaze"
+  },
+  {
+   "at": 7.36,
+   "gap_ms": 125,
+   "context": "출처=gaze"
+  }
+ ],
+ "stall_count": 15,
+ "stall_ms_p99": 47.0,
+ "jumps": [],
+ "jump_count": 0,
+ "antenna_jitter": {
+  "windows": 231,
+  "head_still_deg_per_sample": 0.015,
+  "head_moving_deg_per_sample": 0.064,
+  "head_moving_share": 0.94
+ },
+ "tracking": {
+  "lag_ms": 450,
+  "deg_median": 3.59,
+  "deg_p95": 24.52,
+  "deg_max": 47.73,
+  "mm_p95": 3.79,
+  "episodes": [
+   {
+    "start": 38.11,
+    "end": 38.67,
+    "peak": 47.73,
+    "at": 38.33,
+    "context": "출처=gaze 상태=OPTIONS 힐끗보기=screen(0.4s 전) 말=\"따뜻하게 드릴까요, 아이스로 드릴까요?\""
+   },
+   {
+    "start": 28.59,
+    "end": 29.17,
+    "peak": 47.49,
+    "at": 28.84,
+    "context": "출처=gaze 상태=MENU 힐끗보기=screen(0.4s 전) 자세=listening 말=\"메뉴를 보여 드릴게요. 천천히 보시고 말씀하\""
+   },
+   {
+    "start": 61.28,
+    "end": 61.88,
+    "peak": 41.84,
+    "at": 61.53,
+    "context": "출처=gaze 상태=CART 힐끗보기=screen(0.4s 전) 말=\"아이스 아메리카노 한 잔, 4,000원이에요\""
+   },
+   {
+    "start": 16.42,
+    "end": 17.89,
+    "peak": 40.57,
+    "at": 16.67,
+    "context": "출처=gaze 상태=IDLE 힐끗보기=screen(0.4s 전)"
+   },
+   {
+    "start": 102.78,
+    "end": 104.27,
+    "peak": 40.0,
+    "at": 103.02,
+    "context": "출처=gaze 상태=OPTIONS 힐끗보기=screen(0.4s 전) 말=\"사이즈는 레귤러와 라지 중 어떤 걸로 드릴까\""
+   },
+   {
+    "start": 46.34,
+    "end": 46.98,
+    "peak": 39.15,
+    "at": 46.58,
+    "context": "출처=gaze 상태=OPTIONS 힐끗보기=screen(0.4s 전) 자세=neutral 말=\"따뜻하게 드릴까요, 아이스로 드릴까요?\""
+   },
+   {
+    "start": 69.8,
+    "end": 71.27,
+    "peak": 38.89,
+    "at": 70.03,
+    "context": "출처=gaze 상태=CART 힐끗보기=screen(0.4s 전)"
+   },
+   {
+    "start": 55.39,
+    "end": 55.97,
+    "peak": 37.94,
+    "at": 55.67,
+    "context": "출처=gaze 상태=OPTIONS 힐끗보기=screen(0.5s 전) 자세=listening 말=\"사이즈는 레귤러와 라지 중 어떤 걸로 드릴까\""
+   }
+  ],
+  "episode_count": 33
+ }
+}

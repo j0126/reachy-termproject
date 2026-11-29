@@ -1,0 +1,106 @@
+{
+ "summary": {
+  "pass": 12,
+  "total": 12,
+  "median_ms": 940.5,
+  "max_ms": 2026
+ },
+ "rows": [
+  {
+   "text": "레게 러브.",
+   "situation": "로봇이 아메리카노의 사이즈(레귤러/라지)를 물음",
+   "pass": true,
+   "ms": 510,
+   "raw": "{\"intent\":\"set_option\",\"items\":[],\"temp\":null,\"size\":\"regular\"}",
+   "error": null
+  },
+  {
+   "text": "레고롱.",
+   "situation": "로봇이 바닐라 라떼의 사이즈(레귤러/라지)를 물음",
+   "pass": true,
+   "ms": 514,
+   "raw": "{\"intent\":\"set_option\",\"items\":[],\"temp\":null,\"size\":\"regular\"}",
+   "error": null
+  },
+  {
+   "text": "라쥐로요",
+   "situation": "로봇이 카페라떼의 사이즈(레귤러/라지)를 물음",
+   "pass": true,
+   "ms": 543,
+   "raw": "{\"intent\":\"set_option\",\"items\":[],\"temp\":null,\"size\":\"large\"}",
+   "error": null
+  },
+  {
+   "text": "아메리카노 4잔 따뜻한거 작은거 라떼 시원한거 작은거 3잔",
+   "situation": "로봇이 메뉴를 고르라고 함",
+   "pass": true,
+   "ms": 2008,
+   "raw": "{\n  \"intent\": \"order\",\n  \"items\": [\n    {\n      \"item\": \"americano\",\n      \"qty\": 4,\n      \"temp\": \"hot\",\n      \"size\": \"regular\"\n    },\n    {\n      \"item\": \"latte\",\n      \"qty\": 3,\n      \"temp\": \"ice\",\n      \"size\": \"regular\"\n    }\n  ],\n  \"temp\": null,\n  \"size\": null\n}",
+   "error": null
+  },
+  {
+   "text": "바닐라 라떼 하나 카페모카 하나 둘 다 아이스로",
+   "situation": "로봇이 메뉴를 고르라고 함",
+   "pass": true,
+   "ms": 1963,
+   "raw": "{\n  \"intent\": \"order\",\n  \"items\": [\n    {\n      \"item\": \"vanilla_latte\",\n      \"qty\": 1,\n      \"temp\": \"ice\",\n      \"size\": null\n    },\n    {\n      \"item\": \"cafe_mocha\",\n      \"qty\": 1,\n      \"temp\": \"ice\",\n      \"size\": null\n    }\n  ],\n  \"temp\": null,\n  \"size\": null\n}",
+   "error": null
+  },
+  {
+   "text": "아메리카노 따뜻한 거 두 잔 차가운 거 한 잔",
+   "situation": "로봇이 메뉴를 고르라고 함",
+   "pass": true,
+   "ms": 1878,
+   "raw": "{\n  \"intent\": \"order\",\n  \"items\": [\n    {\n      \"item\": \"americano\",\n      \"qty\": 2,\n      \"temp\": \"hot\",\n      \"size\": null\n    },\n    {\n      \"item\": \"americano\",\n      \"qty\": 1,\n      \"temp\": \"ice\",\n      \"size\": null\n    }\n  ],\n  \"temp\": null,\n  \"size\": null\n}",
+   "error": null
+  },
+  {
+   "text": "녹차라떼 큰거 아이스 하나 캐모마일 티 따뜻하게 하나",
+   "situation": "로봇이 메뉴를 고르라고 함",
+   "pass": true,
+   "ms": 2026,
+   "raw": "{\n  \"intent\": \"order\",\n  \"items\": [\n    {\n      \"item\": \"green_tea_latte\",\n      \"qty\": 1,\n      \"temp\": \"ice\",\n      \"size\": \"large\"\n    },\n    {\n      \"item\": \"chamomile_tea\",\n      \"qty\": 1,\n      \"temp\": \"hot\",\n      \"size\": null\n    }\n  ],\n  \"temp\": null,\n  \"size\": null\n}",
+   "error": null
+  },
+  {
+   "text": "딸기라떼 두 잔 아아 세 잔 다 작은 걸로",
+   "situation": "로봇이 메뉴를 고르라고 함",
+   "pass": true,
+   "ms": 1992,
+   "raw": "{\n  \"intent\": \"order\",\n  \"items\": [\n    {\n      \"item\": \"strawberry_latte\",\n      \"qty\": 2,\n      \"temp\": \"ice\",\n      \"size\": \"regular\"\n    },\n    {\n      \"item\": \"americano\",\n      \"qty\": 3,\n      \"temp\": \"ice\",\n      \"size\": \"regular\"\n    }\n  ],\n  \"temp\": null,\n  \"size\": null\n}",
+   "error": null
+  },
+  {
+   "text": "아 그리고 딸기라떼도 하나 더요",
+   "situation": "장바구니(아메리카노 1잔)를 보여 주고 이대로 주문할지 물음",
+   "pass": true,
+   "ms": 1338,
+   "raw": "{\n  \"intent\": \"order\",\n  \"items\": [\n    {\n      \"item\": \"strawberry_latte\",\n      \"qty\": 1,\n      \"temp\": null,\n      \"size\": null\n    }\n  ],\n  \"temp\": null,\n  \"size\": null\n}",
+   "error": null
+  },
+  {
+   "text": "고양이들 안 돼요.",
+   "situation": "카드 결제를 기다림",
+   "pass": true,
+   "ms": 468,
+   "raw": "{\"intent\":\"chatter\",\"items\":[],\"temp\":null,\"size\":null}",
+   "error": null
+  },
+  {
+   "text": "몇 번 성공하는지는 시스템도 곧 친 다음에 하는 게 낫다고 생각하면 오늘은 몇만 지루고 하는 게 좋을 것 같아요.",
+   "situation": "로봇이 카페모카의 온도(따뜻하게/아이스)를 물음",
+   "pass": true,
+   "ms": 505,
+   "raw": "{\"intent\":\"chatter\",\"items\":[],\"temp\":null,\"size\":null}",
+   "error": null
+  },
+  {
+   "text": "매일 일요일 업로드됩니다.",
+   "situation": "로봇이 아메리카노의 사이즈(레귤러/라지)를 물음",
+   "pass": true,
+   "ms": 481,
+   "raw": "{\"intent\":\"chatter\",\"items\":[],\"temp\":null,\"size\":null}",
+   "error": null
+  }
+ ]
+}

@@ -1,0 +1,111 @@
+{
+ "folder": "logs/20261129_193454",
+ "commands": {
+  "n": 3391,
+  "span_s": 121.1,
+  "hz": 28.0,
+  "sources": {
+   "gaze": 3240,
+   "greeting:expressive": 151
+  }
+ },
+ "measured": {
+  "joints": 6241,
+  "head": 6241
+ },
+ "stalls": [
+  {
+   "at": 8.03,
+   "gap_ms": 1000,
+   "context": "출처=gaze"
+  }
+ ],
+ "stall_count": 1,
+ "stall_ms_p99": 32.0,
+ "jumps": [],
+ "jump_count": 0,
+ "antenna_jitter": {
+  "windows": 143,
+  "head_still_deg_per_sample": 0.0,
+  "head_moving_deg_per_sample": 0.022,
+  "head_moving_share": 0.98
+ },
+ "tracking": {
+  "lag_ms": 180,
+  "deg_median": 5.77,
+  "deg_p95": 9.38,
+  "deg_max": 27.21,
+  "mm_p95": 4.63,
+  "episodes": [
+   {
+    "start": 117.61,
+    "end": 124.25,
+    "peak": 27.21,
+    "at": 124.12,
+    "context": "출처=gaze 상태=PAY_WAIT_CARD 힐끗보기=screen(0.3s 전)"
+   },
+   {
+    "start": 93.62,
+    "end": 109.03,
+    "peak": 12.37,
+    "at": 100.52,
+    "context": "출처=gaze 상태=CART"
+   },
+   {
+    "start": 111.47,
+    "end": 112.44,
+    "peak": 11.18,
+    "at": 112.0,
+    "context": "출처=gaze 상태=PAY_WAIT_CARD 말=\"카드를 IC칩이 있는 쪽부터 화면 아래 투입\""
+   },
+   {
+    "start": 40.88,
+    "end": 41.38,
+    "peak": 11.13,
+    "at": 41.11,
+    "context": "출처=gaze 상태=OPTIONS"
+   },
+   {
+    "start": 87.62,
+    "end": 88.08,
+    "peak": 10.88,
+    "at": 87.86,
+    "context": "출처=gaze 상태=CART"
+   },
+   {
+    "start": 92.14,
+    "end": 93.17,
+    "peak": 10.8,
+    "at": 92.42,
+    "context": "출처=gaze 상태=CART 말=\"아이스 카페라떼 라지 세 잔, 15,000원\""
+   },
+   {
+    "start": 65.97,
+    "end": 66.56,
+    "peak": 10.29,
+    "at": 66.38,
+    "context": "출처=gaze 상태=CART"
+   },
+   {
+    "start": 30.53,
+    "end": 32.22,
+    "peak": 10.05,
+    "at": 31.91,
+    "context": "출처=gaze 상태=MENU"
+   }
+  ],
+  "episode_count": 42
+ },
+ "clearance_cmd": {
+  "min_mm": 3.11,
+  "p01_mm": 7.24,
+  "episodes": [],
+  "episode_count": 0
+ },
+ "clearance_meas": {
+  "min_mm": 2.16,
+  "p01_mm": 6.19,
+  "episodes": [],
+  "episode_count": 0
+ }
+}
