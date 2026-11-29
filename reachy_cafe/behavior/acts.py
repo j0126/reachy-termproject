@@ -33,6 +33,7 @@ class Act:
     notice: str | None = None               # 화면 아래 알림 띠: staff(직원 호출) | none(지움) | None(그대로)
     notice_data: dict[str, Any] | None = None
     reset_captions: bool = False            # 상태 띠의 들은 말·로봇 말을 지움 (다음 손님에게 남지 않게)
+    prepare: list[tuple[str, dict[str, Any]]] = field(default_factory=list)  # 곧 할 말 (키, 슬롯): 미리 합성해 둔다
 
     def interrupts(self) -> bool:
         return self.interrupt if self.interrupt is not None else bool(self.say or self.motion)

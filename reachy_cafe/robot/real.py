@@ -390,6 +390,11 @@ class RealRobot:
         if self.speech is not None:
             self.speech.set_lang(lang)
 
+    def prepare_speech(self, items: list[tuple[str, str]]) -> None:
+        """곧 할 말 (문장, 언어)을 미리 합성한다 (주문번호 문장)."""
+        if self.speech is not None:
+            self.speech.prepare(items)
+
     def status(self) -> dict[str, Any]:
         out = dict(self.health)
         if self.speech is not None:

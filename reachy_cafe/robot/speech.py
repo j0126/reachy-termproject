@@ -91,6 +91,22 @@ def menu_names_only(text: str, prompt: str) -> int:
     return count[len(s)] or 0
 
 
+def option_echo(text: str, prompt: str) -> bool:
+    """옵션 힌트의 한 문장("Hot or iced.", "Size: regular or large.", "따뜻하게, 아이스.")을 그대로 베꼈는가.
+
+    11/30 실제 로봇: 손님이 사이즈를 대답하기 전 0.2~0.6 s짜리 소리가 두 번 "Hot or iced."로 받아 적혀 아이스로 잡혔다.
+    두 가지 이상을 나열한 문장만 비교하므로 "Iced."·"라지." 같은 한 단어 대답은 해당하지 않는다.
+    """
+    s = _squash(text)
+    if not s:
+        return False
+    for sentence in prompt.split("."):
+        for part in (sentence, sentence.split(":", 1)[-1]):
+            if len(re.split(r",|\bor\b", part)) >= 2 and _squash(part) == s:
+                return True
+    return False
+
+
 def prompt_echo(text: str, prompt: str) -> bool:
     """Whisper가 잘 안 들리는 말을 initial_prompt의 메뉴 나열로 채워 넣었는가.
 
@@ -250,6 +266,9 @@ class KioskSpeech:
         self.menu_low_conf = float(sp.get("menu_list_min_conf", 0.6))
         self.min_utt_s = float(sp.get("min_utterance_s", 0.25))
         self.max_no_speech = float(sp.get("max_no_speech_prob", 0.7))
+        # 말이 끝나고 이보다 오래 지나 나온 인식 결과는 버린다: 시작할 때 음성 인식 모델을 읽는 동안 쌓인 말(옆 사람과의
+        # 대화)이 8 s 늦게 한꺼번에 처리돼, 막 시작한 메뉴 안내를 끊고 "다시 말씀해 주시겠어요?"라고 했다 (11/30 02:31)
+        self.max_latency = float(sp.get("max_latency_s", 4.0))
         self.overlap_s = float(sp.get("end_overlap_s", 1.0))
         self.cache_dir = Path(cache_dir) if cache_dir is not None else ROOT / sp.get("tts_cache_dir", "assets/tts_cache")
         self.ready = {"audio": False, "asr": False, "tts": False}
@@ -366,6 +385,22 @@ class KioskSpeech:
     def presynthesize(self, items: list[tuple[str, str]]) -> None:
         """고정 문장을 미리 합성해 디스크 캐시에 둔다 (TTS가 준비되면 백그라운드에서)."""
         self._pending_synth.extend(items)
+
+    def prepare(self, items: list[tuple[str, str]]) -> None:
+        """곧 할 말을 지금 백그라운드에서 합성한다 (주문번호처럼 매번 바뀌어 시작할 때 만들어 둘 수 없는 문장).
+        TTS가 아직 준비 중이면 시작 때의 미리 합성 목록에 더한다. 합성은 _tts_lock으로 말하기와 겹치지 않는다."""
+        if not self.ready.get("tts"):
+            self._pending_synth.extend(items)
+            return
+
+        def run() -> None:
+            for text, lang in items:
+                try:
+                    self._audio_for(text, lang)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("prepare failed for %r: %s", text, exc)
+
+        threading.Thread(target=run, name="tts-prepare", daemon=True).start()
 
     # ---- TTS -----------------------------------------------------------------
     def _tts_for(self, lang: str) -> Any:
@@ -533,7 +568,7 @@ class KioskSpeech:
             except queue.Empty:
                 continue
             if not self.ready["asr"]:
-                self.bus.log_threadsafe("speech.ignored", reason="asr_unavailable")
+                self.bus.publish_threadsafe("speech.ignored", reason="asr_unavailable")
                 continue
             self._transcribe(utt, lang, why)
 
@@ -574,16 +609,21 @@ class KioskSpeech:
             reason = "hallucination"
         elif nsp is not None and nsp > self.max_no_speech:
             reason = "no_speech"
-        elif prompt_echo(text, getattr(getattr(self.asr, "cfg", None), "initial_prompt", "") or ""):
-            reason = "prompt_echo"  # 메뉴 힌트를 그대로 베낀 결과: 손님이 실제로 한 말이 아니다
+        elif (prompt_echo(text, prompt := getattr(getattr(self.asr, "cfg", None), "initial_prompt", "") or "")
+              or option_echo(text, prompt)):
+            reason = "prompt_echo"  # 메뉴·옵션 힌트를 그대로 베낀 결과: 손님이 실제로 한 말이 아니다
         elif (result.avg_logprob is not None and math.exp(min(0.0, result.avg_logprob)) < self.menu_low_conf
               and menu_names_only(text, self.prompts.get(lang, "")) >= 2):
             # 순서가 바뀐 메뉴 나열도 신뢰도가 낮으면 힌트를 채워 넣은 것 ("카페모카, 아메리카노" 0.43, 11/29)
             reason = "menu_list_low_conf"
         if reason:
-            self.bus.log_threadsafe("speech.ignored", reason=reason, text=text, **detail)
+            # 이벤트로 낸다 (로그에도 남음): 끝점에서 시작한 '생각' 자세를 바로 거두게 (behavior.on_speech_ignored)
+            self.bus.publish_threadsafe("speech.ignored", reason=reason, text=text, **detail)
             return
         conf = None if result.avg_logprob is None else round(float(math.exp(min(0.0, result.avg_logprob))), 3)
         latency = (time.perf_counter_ns() - int(utt.t_endpoint_ns)) / 1e9 if getattr(utt, "t_endpoint_ns", None) else None
+        if latency is not None and latency > self.max_latency:
+            self.bus.publish_threadsafe("speech.ignored", reason="stale", text=text, latency_s=round(latency, 2), **detail)
+            return
         self.bus.publish_threadsafe("speech.utterance", text=text, conf=conf, source="asr", why=why,
                                     latency_s=None if latency is None else round(latency, 3), **detail)

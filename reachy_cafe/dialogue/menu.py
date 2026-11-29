@@ -203,6 +203,10 @@ class OrderCounter:
             except ValueError:
                 self._value = 0
 
+    def peek(self) -> int:
+        """다음 주문번호 (올리지 않고). 결제를 기다리는 동안 주문번호 문장을 미리 합성할 때 쓴다."""
+        return self._value % 99 + 1
+
     def next(self) -> int:
         self._value = self._value % 99 + 1
         if self.path:

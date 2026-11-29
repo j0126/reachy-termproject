@@ -18,7 +18,7 @@ from ..behavior.acts import Act
 from ..bus import Event, EventLog
 from ..perception.human_state import ABSENT, AMBIGUOUS, ENGAGED, NO_RESPONSE, PRESENT, UNCERTAIN
 from .menu import Cart, CartLine, Menu, MenuItem, OrderCounter
-from .nlu import NLU, Intent
+from .nlu import NLU, Intent, only_fillers
 from .recommender import Prefs, Recommender
 
 
@@ -414,6 +414,8 @@ class InteractionManager:
                   plan="seek_help" if seek else "offer_help", listen="yesno")
 
     def _enter_recommend(self, now: float, again: bool = False, resumed: bool = False, **kw: Any) -> None:
+        if not resumed:
+            self._s().rec_item = None  # 새 추천 대화: 지난번 추천 메뉴와 '같은 메뉴 다시'로 보지 않는다
         if self._s().prefs.is_empty() and not self._s().rec_pool:
             self._act("ask_preference", say="ask_preference", screen="recommend", data=self._rec_data(None, []),
                       glance="screen", posture="listening", plan="ask_pref", listen="open")
@@ -459,10 +461,16 @@ class InteractionManager:
         elif self.device_lost:
             # 카드 슬롯 에이전트가 끊겼다: 20초 동안 카드를 넣으라고 하지 않고 바로 화면 결제를 안내한다
             self._act("pay_request", screen="payment", data=self._pay_data("insert", fallback=True),
-                      say="pay_slot_down", plan="pay_insert")
+                      say="pay_slot_down", plan="pay_insert", prepare=self._prepare_done())
         else:
             self._act("pay_request", screen="payment", data=self._pay_data("insert"), led="blink",
-                      glance="slot", glance_hold_s=1.5, say="pay_request", plan="pay_insert")
+                      glance="slot", glance_hold_s=1.5, say="pay_request", plan="pay_insert",
+                      prepare=self._prepare_done())
+
+    def _prepare_done(self) -> list[tuple[str, dict[str, Any]]]:
+        """결제를 기다리는 동안 주문번호 문장을 미리 합성한다. 번호가 매번 달라 시작할 때 만들어 둘 수 없어서, 카드를 뺀 뒤
+        그 자리에서 합성하느라 1.4–1.8 s 조용했다 (11/30)."""
+        return [("done", {"number": self.counter.peek()})]
 
     def _enter_pay_processing(self, now: float, fallback: bool = False, **kw: Any) -> None:
         self._s().fallback_pay = fallback
@@ -486,10 +494,11 @@ class InteractionManager:
         self.log.log("order.done", number=number, total=session.cart.total(self.menu),
                      lines=[line.to_dict() for line in session.cart.lines],
                      duration_s=round(now - session.started, 2), lang=session.lang, dine=session.dine)
-        # 카드 결제는 승인 때 이미 Success를 했다: 여기서는 끄덕이며 주문번호만. 화면 결제는 여기서 Success
+        # 카드 결제는 승인 때 이미 Success를 했다: 여기서는 '좋아요'(끄덕임 + 안테나)와 주문번호. 화면 결제는 여기서 Success.
+        # 11/30: 작은 끄덕임은 실제로 0.7°만 움직여 작별 인사가 말뿐이었다
         cheer = not session.cheered
         session.cheered = True
-        self._act("done", motion="success" if cheer else None, gesture=None if cheer else "nod", screen="done",
+        self._act("done", motion="success" if cheer else None, gesture=None if cheer else "approve", screen="done",
                   data={"number": number, "cart": session.cart.to_ui(self.menu), "dine": session.dine},
                   say="done", slots={"number": number}, led="off", posture="neutral",
                   plan="done", plan_slots={"number": number})
@@ -716,6 +725,8 @@ class InteractionManager:
                 or self.overlay in (Ov.PAUSED, Ov.ONE_AT_A_TIME) or self.cues.get("attention") == "away"
                 or self.human not in HERE | {AMBIGUOUS, UNCERTAIN}):
             return None
+        if only_fillers(text):
+            return None  # "어."는 LLM에 묻지 않는다
         rule = self.nlu.parse(text, CONTEXT[self.state])
         missed_multi = rule.name == "order_item" and not rule.items and self.nlu.distinct_items(text) >= 2
         if rule.name != "unknown" and not missed_multi:
@@ -738,6 +749,11 @@ class InteractionManager:
             gesture = "approve"
         elif intent.name in ("set_option", "confirm", "checkout", "add_more", "choose"):
             gesture = "nod"
+            session = self.session
+            if intent.name == "set_option" and not intent.size and session is not None:
+                line = session.pending or (session.cart.lines[-1] if session.cart.lines else None)
+                if line is not None and self._temp_unavailable(line.item_id, intent.temp):
+                    gesture = None  # 없는 온도("캐모마일 아이스")에 끄덕이면 받아 준 것처럼 보인다
         if gesture:
             self._act("ack", gesture=gesture, clear_overlay=False)
 
@@ -769,6 +785,8 @@ class InteractionManager:
             return
         if self.overlay in (Ov.PAUSED, Ov.ONE_AT_A_TIME):
             context = "paused"
+        elif self.overlay == Ov.DETAIL:
+            context = "explain"  # 메뉴 설명 창: "이걸로 따뜻하게 줘"를 설명한 메뉴 주문으로 (nlu.POINTED_CONTEXTS)
         else:
             context = CONTEXT[self.state]
         if intent is not None:
@@ -786,6 +804,9 @@ class InteractionManager:
             # 일시정지를 풀지 않는다. 주문 말("라떼 주세요", "네")은 카메라가 놓친 손님일 수 있으니 받지만,
             # 잡담에 섞인 "직원"·"화장실" 같은 말로 직원을 부르지는 않는다
             self.log.log("speech.ignored", reason="nobody_present", text=text)
+            return
+        if intent.name == "unknown" and only_fillers(text):
+            self.log.log("speech.ignored", reason="filler", text=text)  # "어."·"음": 되묻지 않고 기다린다
             return
         if intent.name == "unknown":
             # 로봇에게 한 말이 아닐 가능성이 큰 못 알아들은 말은 되묻지 않는다 (11/29 실제 로봇: 옆 사람과의 대화마다
@@ -843,7 +864,8 @@ class InteractionManager:
             explained = session.explained_item
             self._clear_overlay()
             if intent.name == "confirm" and explained:
-                self._order_item(Intent("order_item", item=explained), now)
+                self._order_item(Intent("order_item", item=explained, temp=intent.temp, size=intent.size,
+                                        qty=intent.qty), now)
                 return
             if intent.name == "deny":
                 if self.state == S.MENU:  # 설명한 메뉴를 거절: 이때는 "다른 메뉴를…"이 맞다
@@ -894,7 +916,9 @@ class InteractionManager:
             self._repeat_last(now)  # 직전 말을 그대로 (예전에는 상태의 다음 질문 "다른 메뉴를…"을 했다)
             return
         if intent.name == "hello" and self.state != S.GREET:
-            self._reprompt(now)
+            # 주문 중의 "안녕!": 하던 질문(긴 장바구니 문장 등)을 처음부터 다시 읽지 않고 끄덕이며 기다린다 (11/30)
+            self._act("ack", gesture="nod", clear_overlay=False)
+            self.awaiting_since = now
             return
         if intent.name == "reject_item" and self.state in AWAITING:
             self._reject_item(intent, now)
@@ -986,10 +1010,17 @@ class InteractionManager:
             if session.rec_item:
                 self._reject(None, now)
             else:
-                self._reprompt(now)
+                # 취향 질문에 또 "추천해 줘": 같은 긴 질문을 처음부터 되풀이하지 않고 인기 메뉴로 바로 추천한다 (11/30)
+                self._recommend(now)
         elif it.name == "confirm":
             if session.rec_item:
-                self._order_item(Intent("order_item", item=session.rec_item), now)
+                # "이걸로 따뜻하고 큰 사이즈로 줘": 추천 메뉴를 그 옵션으로 (예전: 취향으로 받아 같은 메뉴를 다시 추천)
+                self._order_item(Intent("order_item", item=session.rec_item, temp=it.temp, size=it.size, qty=it.qty,
+                                        notes=it.notes), now)
+            elif it.temp:  # 아직 추천 전, 취향 질문에 "따뜻하게요": 취향으로
+                session.prefs.merge({"temp": it.temp})
+                session.prefs.updated_by = None
+                self._recommend(now)
             else:
                 self._reprompt(now)
         elif it.name in ("reject_feedback", "deny"):
@@ -1014,8 +1045,9 @@ class InteractionManager:
             self._order_item(Intent("order_item", item=self._pick(session.alternatives, it.ordinal),
                                     notes=it.notes), now)  # "두 번째 걸로"
         elif it.name == "confirm" and session.alternatives:
-            # "네·그거 주세요": 로봇이 먼저 말한 대안 (화면 왼쪽)
-            self._order_item(Intent("order_item", item=session.alternatives[0], notes=it.notes), now)
+            # "네·그거 주세요": 로봇이 먼저 말한 대안 (화면 왼쪽). "그걸로 라지로 줘"면 옵션도 같이
+            self._order_item(Intent("order_item", item=session.alternatives[0], notes=it.notes, temp=it.temp,
+                                    size=it.size, qty=it.qty), now)
         elif it.name in ("deny", "reject_feedback"):
             self._enter(S.MENU, now, say="menu_again")
         elif it.name in ("ask_recommend", "preference"):
@@ -1032,6 +1064,7 @@ class InteractionManager:
             self._enter(S.MENU, now)
             return
         if it.name == "set_option" or (it.name == "order_item" and it.item == line.item_id):
+            self._temp_notice(line.item_id, it.temp)
             self._apply_options(line, it.temp, it.size, it.qty)  # "아이스 두 잔": 옵션과 수량을 같이
             self._options_prompt(now)
         elif it.name == "edit_lines" and it.item in (None, line.item_id) and self._edit_lines(it, now):
@@ -1056,6 +1089,15 @@ class InteractionManager:
         elif it.name in ("confirm", "checkout") and line.missing() == ["size"]:
             line.size = "regular"
             self._options_prompt(now)
+        elif it.name in ("deny", "reject_feedback"):
+            # 옵션을 묻는데 "아니 이거 말고"·"아메리카노 싫어"·"다른 음료": 묻던 메뉴를 빼고 다시 고르게 한다. 예전에는 같은
+            # 온도 질문을 네 번 되풀이했다 (11/30 03:16)
+            self.log.log("options.dropped", item=line.item_id, reason=it.name)
+            session.pending = None
+            if session.queue:
+                self._order_item(session.queue.pop(0), now)
+            else:
+                self._enter(S.MENU, now, say="menu_again")
         elif it.name == "unknown":
             self._repair(it, now)
         else:
@@ -1071,6 +1113,10 @@ class InteractionManager:
             self._enter(S.PAY_WAIT_CARD, now)
         elif it.name == "deny":
             self._act("ask_change", say="ask_change", listen="open")
+        elif it.name == "order_item" and it.bare and any(line.item_id == it.item for line in session.cart.lines):
+            # 장바구니 확인에 담긴 메뉴 이름만 다시 ("아메리카노"): 한 잔 더가 아니라 맞다는 뜻으로 본다. 더 원하면 "하나 더"
+            self._act("cart_unchanged", say="cart_unchanged", listen="yesno")
+            self.awaiting_since = now
         elif it.name == "order_item":
             if not self._cart_edit(it, now):
                 self._order_item(it, now)
@@ -1079,10 +1125,19 @@ class InteractionManager:
         elif it.name == "change_qty" and session.cart.lines:
             self._change_qty(it, now)
         elif it.name == "edit_lines" and session.cart.lines:
-            self._edit_lines(it, now)
+            if not self._edit_lines(it, now) and it.item:
+                # 장바구니에 없는 메뉴를 "아이스 아메리카노 라지 2잔 추가해 줘": 새 주문으로 받는다. 예전에는 고칠 줄이 없어
+                # 아무 말도 하지 않았고, 손님이 세 번 말해도 대답이 없었다 (11/30 03:16)
+                entries = [{"item": it.item, "qty": row.get("qty"), "temp": row.get("temp"), "size": row.get("size"),
+                            "notes": []} for row in (it.items or [{}])]
+                first = entries[0]
+                self._order_item(Intent("order_item", text=it.text, lang=it.lang, item=it.item, qty=first["qty"],
+                                        temp=first["temp"], size=first["size"],
+                                        items=entries if len(entries) > 1 else []), now)
         elif it.name == "set_option" and session.cart.lines:
             line = session.cart.lines[-1]
             before = (line.temp, line.size, line.qty)
+            self._temp_notice(line.item_id, it.temp)
             self._apply_options(line, it.temp, it.size, it.qty)
             if (line.temp, line.size, line.qty) == before:
                 # 이미 그렇게 담긴 옵션을 다시 말함 ("작은 걸로요"): 긴 확인 문장을 처음부터 다시 읽지 않는다
@@ -1262,9 +1317,14 @@ class InteractionManager:
                 self._act("sold_out_skip", say="sold_out_skip", slots={"items": skipped})
                 self._chain_next_say = True
                 entries = [entries[i] for i in stocked]
-            session.multi = True
-            session.queue = entries[1:]
-            self.log.log("order.multi", items=[e.item for e in entries])
+            if stocked:
+                session.multi = True
+                session.queue = entries[1:]
+                self.log.log("order.multi", items=[e.item for e in entries])
+            else:
+                # 모두 품절: 첫 메뉴의 품절 안내만 하고 나머지는 줄에 남기지 않는다. 예전에는 남은 품절 메뉴가 다음 메뉴를
+                # 담은 뒤에 튀어나와 품절 안내·실망 모션이 한 번 더 나왔다 (11/30 실제 로봇)
+                self.log.log("order.sold_out_skipped", items=[e.item for e in entries[1:]])
             it = entries[0]
         item = self.menu.get(it.item)
         if item is None:
@@ -1275,6 +1335,7 @@ class InteractionManager:
             return
         reaction = "success" if self.state == S.SOLD_OUT and item.id in session.alternatives else None
         line = CartLine(item.id, qty=it.qty or 1)
+        self._temp_notice(item.id, it.temp)
         self._apply_options(line, it.temp, it.size)
         if line.temp is None and session.prefs.temp in item.temps:
             line.temp = session.prefs.temp  # "따뜻한 거"라고 이미 말했으면 옵션에서 온도를 다시 묻지 않는다
@@ -1287,6 +1348,20 @@ class InteractionManager:
             self._enter(S.OPTIONS, now, reaction=reaction)
         else:
             self._commit_pending(now, reaction=reaction)
+
+    def _temp_unavailable(self, item_id: str | None, temp: str | None) -> MenuItem | None:
+        item = self.menu.get(item_id) if item_id else None
+        return item if item is not None and temp and temp not in item.temps else None
+
+    def _temp_notice(self, item_id: str | None, temp: str | None) -> None:
+        """없는 온도를 고르면 알린다: "캐모마일 티는 따뜻한 것만 있어요." 예전에는 말없이 끄덕이고 사이즈만 다시 물어
+        아이스를 받아 준 것처럼 보였다 (11/30 실제 로봇). 다음 질문은 이 안내를 끊지 않고 이어서 한다."""
+        item = self._temp_unavailable(item_id, temp)
+        if item is None:
+            return
+        self.log.log("options.temp_unavailable", item=item.id, temp=temp)
+        self._act("temp_only", say="temp_only", slots={"item": item.id, "temp": item.temps[0]}, clear_overlay=False)
+        self._chain_next_say = True
 
     def _apply_options(self, line: CartLine, temp: str | None, size: str | None, qty: int | None = None) -> None:
         item = self.menu.get(line.item_id)
@@ -1531,10 +1606,20 @@ class InteractionManager:
             self._enter(S.MENU, now, say="no_recommendation")
             return
         item = items[0]
+        same = item.id == session.rec_item and not again and not resumed
         session.rec_item = item.id
         session.rec_spoken = item.id
         reasons = self.rec.reasons(item, session.prefs, focus=session.prefs.updated_by)
-        self.log.log("rec.suggest", item=item.id, reasons=reasons, prefs=session.prefs.to_ui(), again=again)
+        self.log.log("rec.suggest", item=item.id, reasons=reasons, prefs=session.prefs.to_ui(), again=again, same=same)
+        if same:
+            # 조건을 더 말했는데 같은 메뉴가 또 제일 맞음: '생각났다'(Aha!)와 같은 추천 문장을 되풀이하지 않고 짧게 확인한다.
+            # 11/30: 같은 "바닐라 라떼는 어떠세요?"와 Aha! 모션(3.8 s)이 20초 동안 세 번 나왔다
+            temp = session.prefs.temp if session.prefs.temp in item.temps else None
+            self._act("recommend", gesture="nod", screen="recommend", data=self._rec_data(item, reasons),
+                      say="recommend_same", slots={"item": item.id, "temp": temp}, plan="recommend",
+                      plan_slots={"item": item.id}, listen="yesno")
+            self.awaiting_since = now
+            return
         self._act("recommend", motion=None if resumed else "aha_recommend", screen="recommend",
                   data=self._rec_data(item, reasons), say="recommend_again" if again else "recommend",
                   slots={"item": item.id, "reasons": reasons}, plan="recommend", plan_slots={"item": item.id},

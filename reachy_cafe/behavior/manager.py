@@ -19,7 +19,7 @@ from ..bus import EventLog
 from ..dialogue.nlg import NLG
 from ..kiosk_server.hub import Hub
 from .acts import Act
-from .motion_catalog import timeline
+from .motion_catalog import GESTURE_S, timeline
 from .robot_api import RobotOutputs
 
 # 화면 쪽 힐끗보기는 화면을 가리키는 말에만 한다 (가리킴 = 의미가 있을 때만). 예전에는 단계마다 말을 시작하기 직전에
@@ -58,6 +58,13 @@ class BehaviorManager:
         # (옆으로 8°·갸웃 반대쪽)가 0.35 s 만에 거둬지며 고개가 좌우로 움찔했다 (11/29 21:49 시연: 대답할 때마다).
         # 정말 기다리게 되는 경우(LLM 해석 약 1-2 s)에만 보인다
         self.thinking_delay_s = float(cfg["timing"].get("thinking_delay_s", 0.7))
+        # 생각 자세를 보였으면 이만큼은 유지한다. LLM 대답이 생각 자세 0.4 s 만에 와서 생각 → 갸웃으로 휙 바뀌며 움찔했다 (11/30)
+        self.thinking_min_s = float(cfg["timing"].get("thinking_min_s", 0.8))
+        self._thinking_shown_t = -1e9
+        self._gesture_until = 0.0  # 지금 하는 끄덕임이 끝나는 시각: 힐끗보기는 그 뒤에
+        self._motion_until = 0.0   # 감정 모션이 끝나는 시각: 그동안 온 제스처는 끝난 뒤에
+        self._glance_until = 0.0   # 힐끗보기에서 돌아오는 시각: 그동안 온 제스처는 돌아온 뒤에
+        self.spoken_acts = 0       # 말이 있는 액트 수 (손님 말에 로봇이 대답했는지 앱이 본다)
         self.speech_end_t = 0.0  # 로봇이 마지막으로 말을 끝낸 시각 (무반응 시간은 여기서부터 센다)
         motion_cfg = cfg.get("motion", {})
         self.variant = motion_cfg.get("variant", "expressive")
@@ -104,17 +111,16 @@ class BehaviorManager:
             # '듣기'는 차례를 넘기는 신호라 말을 다 한 뒤에(_run). 예전에는 '생각'을 거둘 때 직전 자세(갸웃·듣기)로
             # 되돌려서 로봇이 말하는 동안에도 갸웃·듣기 자세가 남았다 (11/29 20:26 시연)
             self._thinking = False
+            self.spoken_acts += 1
             speaking = act.posture if act.posture and act.posture != "listening" else "neutral"
-            self._posture_target = speaking
-            if self.features["motion"]:  # 조건 A(모션 끔)에서는 고개 자세도 움직이지 않는다
-                self.robot.posture(speaking)
+            self._set_posture(speaking)  # 조건 A(모션 끔)에서는 고개 자세도 움직이지 않는다
         elif act.posture:
             self._thinking = False
-            self._posture_target = act.posture
-            if self.features["motion"]:
-                self.robot.posture(act.posture)
+            self._set_posture(act.posture)
         if act.gesture and self.features["motion"]:
-            self.robot.gesture(act.gesture)
+            self._gesture(act.gesture)
+        if act.prepare:
+            self._prepare_lines(act)
         if act.gaze:
             self._gaze_target = act.gaze
             if self.features["gaze"]:
@@ -166,6 +172,7 @@ class BehaviorManager:
             self.log.log("bargein")
             self._cancel_current()
             self.robot.stop_motion(blend_to_rest=True)
+            self._motion_until = 0.0
             return True
         # 손님이 말을 꺼내면 '듣기' 자세만 (계획 5.x). 끄덕임은 내용을 알아들은 뒤에 FSM이 대답 직전에 한다:
         # 말을 꺼내는 순간의 끄덕임은 내용을 듣기도 전이라 반사 동작으로 보였다 (11/29 시연: 26번 모두 말 시작 후 0.0 s).
@@ -173,7 +180,7 @@ class BehaviorManager:
         if (self.features.get("backchannel") and self.features["motion"] and not self.gaze_off_user
                 and self._attention != "away"):
             self._posture_target = "listening"
-            self.robot.posture("listening")
+            self._apply_posture("listening")  # 손님이 다시 말하면 생각 자세 최소 유지 시간을 기다리지 않는다
         return False
 
     def on_user_speech_end(self) -> None:
@@ -187,12 +194,12 @@ class BehaviorManager:
 
         def show() -> None:
             if self._thinking and self._thinking_token is token:
-                self.robot.posture("thinking")
+                self._apply_posture("thinking")
 
         def restore() -> None:
             if self._thinking and self._thinking_token is token:
                 self._thinking = False
-                self.robot.posture(self._posture_target)
+                self._set_posture(self._posture_target)
 
         try:
             loop = asyncio.get_running_loop()
@@ -204,6 +211,15 @@ class BehaviorManager:
         else:
             show()
         loop.call_later(max(self.thinking_max_s, self.thinking_delay_s), restore)
+
+    def on_speech_ignored(self) -> None:
+        """손님 말에 대답하지 않기로 함(잡담·옵션 힌트 베끼기·결제 중 말 등): 생각 자세를 바로 거둔다. 예전에는 대답할 것처럼
+        생각 자세를 1–3 s 보이다가 말없이 돌아가, 생각만 하고 대답은 안 하는 것으로 보였다 (11/30: 네 번)."""
+        if not self._thinking:
+            return
+        self._thinking = False
+        self._thinking_token = None
+        self._set_posture(self._posture_target)
 
     def on_touch(self) -> None:
         """화면을 터치하면 로봇도 화면 쪽을 힐끗 본다 (터치를 로봇이 '본다'는 느낌)."""
@@ -269,6 +285,9 @@ class BehaviorManager:
                 handle = self.robot.play_motion(act.motion or "", self.variant)
                 duration, _labels = timeline(act.motion or "", self.variant)
                 self._gaze_off(duration)
+                # 실제 로봇은 지금 자세에서 모션 첫 자세로 가는 0.3 s를 앞에 더한다 (motion_started의 offset_s): 그만큼 여유.
+                # 11/30 02:31: 인사 모션이 끝나기 0.3 s 전에 '좋아요'가 나와 묻혔다
+                self._motion_until = time.monotonic() + duration + 0.4
                 label = act.sync_label or self.sync_labels.get(act.motion or "")
                 if label:
                     await handle.wait_label(label, self.sync_timeout)
@@ -277,11 +296,12 @@ class BehaviorManager:
                     self._apply_screen(act)
             if (act.glance and self.features["gaze"] and (act.glance != "screen" or act.say in SCREEN_LINES)
                     and self._glance_allowed(act.glance)):
-                self._gaze_off(act.glance_hold_s + 0.6)
-                glance = asyncio.create_task(self.robot.glance(act.glance, act.glance_hold_s))
-                self._side.add(glance)
-                glance.add_done_callback(self._side.discard)
-                await asyncio.sleep(0.3)
+                # 끄덕임 중이면 끝난 뒤에 본다: 같은 순간이면 25–40° 힐끗보기에 끄덕임이 묻힌다 (11/30: 끄덕임 24번 중 약 10번).
+                # 말은 기다리지 않는다 (대답이 늦어지지 않게, 끄덕이며 말을 시작하고 말하는 중에 본다)
+                nodding = self._gesture_until - time.monotonic()
+                self._start_glance(act.glance, act.glance_hold_s, max(0.0, nodding))
+                if nodding <= 0:
+                    await asyncio.sleep(0.3)
             if act.say:
                 lang = act.lang or self.lang
                 text = self.nlg.text(act.say, lang, **act.slots)
@@ -294,8 +314,7 @@ class BehaviorManager:
                 self.status(activity="listening" if act.listen else "idle")
                 if act.listen and self.features["motion"] and self.features.get("backchannel", True):
                     # 질문을 마치면 '듣기' 자세(고개 살짝 기울이고 안테나 앞으로) = 손님 차례라는 신호
-                    self._posture_target = "listening"
-                    self.robot.posture("listening")
+                    self._set_posture("listening")
             elif act.listen:
                 self.status(activity="listening")
         except asyncio.CancelledError:
@@ -341,10 +360,71 @@ class BehaviorManager:
     def _spawn_glance(self, target: str, hold_s: float) -> None:
         if not self._glance_allowed(target):
             return
-        self._gaze_off(hold_s + 0.6)
-        task = asyncio.create_task(self.robot.glance(target, hold_s))
+        self._start_glance(target, hold_s, max(0.0, self._gesture_until - time.monotonic()))
+
+    def _start_glance(self, target: str, hold_s: float, delay: float = 0.0) -> None:
+        self._gaze_off(delay + hold_s + 0.6)
+        # 실제 로봇은 최소 1 s 머물고(glance_min_hold_s) 약 0.5 s에 걸쳐 돌아온다
+        self._glance_until = max(self._glance_until, time.monotonic() + delay + max(hold_s, 1.0) + 0.5)
+        task = asyncio.create_task(self._glance_after(delay, target, hold_s))
         self._side.add(task)
         task.add_done_callback(self._side.discard)
+
+    async def _glance_after(self, delay: float, target: str, hold_s: float) -> None:
+        if delay > 0:
+            await asyncio.sleep(delay)
+        await self.robot.glance(target, hold_s)
+
+    # ---- 자세·제스처 -------------------------------------------------------------
+    def _set_posture(self, name: str) -> None:
+        """FSM·차례 주고받기가 정한 자세. 생각 자세를 보인 지 thinking_min_s가 안 됐으면 그만큼 뒤에 바꾼다."""
+        self._posture_target = name
+        if not self.features["motion"]:
+            return
+        wait = self._thinking_shown_t + self.thinking_min_s - time.monotonic()
+        if wait > 0 and name != "thinking":
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:  # 이벤트 루프 밖(테스트): 바로
+                loop = None
+            if loop is not None:
+                def later() -> None:
+                    if self._posture_target == name and not self._thinking and self.features["motion"]:
+                        self._apply_posture(name)
+                loop.call_later(wait, later)
+                return
+        self._apply_posture(name)
+
+    def _apply_posture(self, name: str) -> None:
+        self._thinking_shown_t = time.monotonic() if name == "thinking" else -1e9
+        self.robot.posture(name)
+
+    def _gesture(self, name: str) -> None:
+        """짧은 제스처. 감정 모션이 도는 중이면 끝난 뒤에 한다: 카드를 빨리 빼자 주문번호 끄덕임이 Success 모션에 묻혀
+        보이지 않았다 (11/30)."""
+        now = time.monotonic()
+        # 힐끗보기 중이면 돌아온 뒤에: 화면 쪽을 보는 중이나 돌아오는 25–40° 움직임에 끄덕임이 묻힌다 (11/30 02:31:
+        # 장바구니 확인 힐끗보기에서 돌아오는 중에 끄덕여 0.2°)
+        start = max(now, self._motion_until, self._glance_until)
+        self._gesture_until = start + GESTURE_S.get(name, 0.0)
+        if start - now <= 0.05:
+            self.robot.gesture(name)
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self.robot.gesture(name)
+            return
+        loop.call_later(start - now, lambda: self.robot.gesture(name) if self.features["motion"] else None)
+
+    def _prepare_lines(self, act: Act) -> None:
+        """곧 할 말을 미리 합성해 둔다 (주문번호처럼 매번 바뀌는 문장). 11/30: 카드를 뺀 뒤 주문번호 문장을 그 자리에서
+        합성하느라 1.4–1.8 s 조용했고, 끄덕임이 말보다 그만큼 먼저 끝났다."""
+        prepare = getattr(self.robot, "prepare_speech", None)
+        if not callable(prepare):
+            return
+        lang = act.lang or self.lang
+        prepare([(self.nlg.text(key, lang, **slots), lang) for key, slots in act.prepare])
 
     def _set_led(self, mode: str) -> None:
         if mode != "off" and not self.features["slot_led"]:

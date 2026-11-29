@@ -140,7 +140,10 @@ def test_posture_offset_does_not_accumulate_while_holding_gaze():
         yaw1 = math.degrees(last_head(backend).yaw)
         time.sleep(1.0)
         yaw2 = math.degrees(last_head(backend).yaw)
-        assert 6.0 < yaw2 < 10.0  # 시작 방향(정면) + 자세 오프셋 8°
+        from reachy_cafe.robot.motion import POSTURES
+
+        offset = math.degrees(POSTURES["thinking"][0].yaw)
+        assert abs(yaw2 - offset) < 2.0  # 시작 방향(정면) + 자세 오프셋
         assert abs(yaw2 - yaw1) < 0.5
     finally:
         player.close()

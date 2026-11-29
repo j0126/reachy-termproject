@@ -205,6 +205,11 @@ class NLG:
             "ask_size_item": lambda lang, item="": (f"{self.name(item, lang)} 사이즈는 레귤러와 라지 중 어떤 걸로 드릴까요?"
                                                     if lang == "ko" else f"And the {self.name(item, lang)}: regular or large?"),
             "sold_out_skip": self._sold_out_skip,
+            "recommend_same": self._recommend_same,
+            # 없는 온도를 골랐을 때 (11/30): "캐모마일 티는 따뜻한 것만 있어요." 다음 질문이 바로 이어진다
+            "temp_only": lambda lang, item="", temp="hot": (
+                f"{josa(self.name(item, lang), '은/는')} {'따뜻한 것만' if temp == 'hot' else '아이스로만'} 있어요."
+                if lang == "ko" else f"Sorry, {self.name(item, lang)} only comes {'hot' if temp == 'hot' else 'iced'}."),
         }
 
     def text(self, key: str, lang: str = "ko", **slots: Any) -> str:
@@ -264,6 +269,17 @@ class NLG:
         if lang == "ko":
             return f"{'그럼 ' if again else ''}{josa(name, '은/는')} 어떠세요? {why} 메뉴예요."
         return f"{'Then how' if again else 'How'} about {name}? It's {why}."
+
+    def _recommend_same(self, lang: str, item: str = "", temp: str | None = None) -> str:
+        """조건을 더 말했는데 같은 메뉴가 또 제일 맞을 때 (11/30): 같은 추천 문장을 되풀이하지 않고 짧게 확인한다."""
+        name = self.name(item, lang)
+        if lang == "ko":
+            head = (f"{josa(name, '은/는')} {'따뜻하게도' if temp == 'hot' else '아이스로도'} 드릴 수 있어요."
+                    if temp else f"그래도 {josa(name, '이/가')} 제일 잘 맞아요.")
+            return f"{head} 이 메뉴로 드릴까요?"
+        head = (f"{name} also comes {'hot' if temp == 'hot' else 'iced'}." if temp
+                else f"{name} is still the best match.")
+        return f"{head} Shall I get you this one?"
 
     def _sold_out_skip(self, lang: str, items: list[str] | None = None) -> str:
         """여러 메뉴를 한 번에 주문했는데 일부가 품절: 그 메뉴는 빼고 나머지를 이어서 받는다."""
