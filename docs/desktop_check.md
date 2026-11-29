@@ -164,6 +164,8 @@ $env:HF_HUB_OFFLINE = '1'; .\start_windows.bat kiosk
 | spike camera fps가 10 미만 | Wi-Fi 혼잡: 공유기를 가까이, 다른 기기 줄이기 |
 | 소리가 안 들림 | 로봇 볼륨(HW3 `TROUBLESHOOTING.md`), 사전 점검의 카메라·오디오 상태 |
 | 모션 중 멈칫함 (late_ticks) | Wi-Fi 상태, PC의 무거운 프로그램 종료 |
+| 손님 앞에서 고개가 좌우로 움찔함 | 카메라 영상이 머리 자세보다 늦게 오는 탓 (11/29 연구실 Wi-Fi에서 약 1 s). `[vision] ray_still_window_s`(기본 1.2 s)가 지연보다 길어야 한다. 5 GHz Wi-Fi·공유기를 가까이 두면 지연이 줄어든다. 실행 뒤 `tools/motion_replay.py`로 확인 |
+| 짧은 대답("네·그래")을 못 알아들음 | `[speech] vad_min_speech_ms`·`min_utterance_s`(기본 150 ms) 확인, 마이크 쪽을 보고 또렷하게. `speech_events.jsonl`에 `vad.speech_start`가 없으면 소리가 감지조차 안 된 것 |
 | 음성 인식이 느림 (CPU) | `[speech] asr_model = "small"`, 또는 NVIDIA GPU가 있는 PC에서 실행 |
 | 키오스크가 "mock (connect failed)" | 로봇 연결 실패 → IP·전원 확인 후 다시 실행 (화면·오퍼레이터는 계속 동작) |
 | 채널에 음성 ✗ / 카메라 ✗ | 그 채널만 실패: 음성은 텍스트 입력, 카메라는 얼굴 프리셋으로 진행 가능. 사전 점검으로 원인 확인 |
