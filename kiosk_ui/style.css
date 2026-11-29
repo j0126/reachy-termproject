@@ -191,19 +191,25 @@ html[lang="en"] .feature .name { font-size: 5cqw; }
 /* ---- 결제 ---------------------------------------------------------------- */
 .pay { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4cqw; text-align: center; }
 .pay .amount { font-size: 6cqw; font-weight: 800; }
+/* 카드를 세워서 IC칩이 있는 짧은 변부터 투입구에 넣는 그림. 투입구 가운데(48cqw) 아래는 잘라서 들어가는 것처럼 보인다 */
 .card-anim { position: relative; width: 44cqw; height: 54cqw; }
+.card-anim .cardclip { position: absolute; left: 0; right: 0; top: 0; height: 48cqw; overflow: hidden; }
 .card-anim .cardpic {
-  position: absolute; left: 6cqw; width: 32cqw; height: 20cqw; border-radius: 2.4cqw;
-  background: linear-gradient(135deg, #3a6fd8, #23408f); box-shadow: 0 1cqw 2cqw rgba(0,0,0,.18);
+  position: absolute; left: 12cqw; width: 20cqw; height: 32cqw; border-radius: 2.4cqw;
+  background: linear-gradient(160deg, #3a6fd8, #23408f); box-shadow: 0 1cqw 2cqw rgba(0,0,0,.18);
 }
-.card-anim .cardpic::after { content: ""; position: absolute; left: 3cqw; top: 6cqw; width: 6cqw; height: 4.4cqw; border-radius: 1cqw; background: #f2c94c; }
-.card-anim .slot { position: absolute; left: 2cqw; bottom: 4cqw; width: 40cqw; height: 4cqw; border-radius: 2cqw; background: #2b1d14; }
+.card-anim .cardpic .ic {
+  position: absolute; left: 7.4cqw; bottom: 4cqw; width: 5.2cqw; height: 6.4cqw; border-radius: 1cqw;
+  background: linear-gradient(90deg, transparent 47%, #c9a032 47% 53%, transparent 53%),
+              linear-gradient(0deg, transparent 31%, #c9a032 31% 36%, transparent 36% 64%, #c9a032 64% 69%, transparent 69%), #f2c94c;
+}
+.card-anim .slot { position: absolute; left: 9cqw; bottom: 4cqw; width: 26cqw; height: 4cqw; border-radius: 2cqw; background: #2b1d14; }
 .card-anim .slot.blink { animation: slotblink .8s infinite alternate; }
 @keyframes slotblink { from { box-shadow: 0 0 0 0 rgba(232,119,46,.0); } to { box-shadow: 0 0 0 1.4cqw rgba(232,119,46,.55); } }
 .card-anim.insert .cardpic { animation: insert 1.6s ease-in-out infinite; }
 .card-anim.remove .cardpic { animation: removeCard 1.6s ease-in-out infinite; }
-@keyframes insert { 0% { top: 2cqw; } 70%, 100% { top: 26cqw; } }
-@keyframes removeCard { 0% { top: 26cqw; } 70%, 100% { top: 2cqw; } }
+@keyframes insert { 0% { top: 0; } 70%, 100% { top: 26cqw; } }
+@keyframes removeCard { 0% { top: 26cqw; } 70%, 100% { top: 0; } }
 .arrow { font-size: 10cqw; color: var(--accent); font-weight: 800; }
 .spinner { width: 22cqw; height: 22cqw; border-radius: 50%; border: 2.4cqw solid var(--line); border-top-color: var(--accent); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

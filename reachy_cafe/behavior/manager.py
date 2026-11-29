@@ -37,6 +37,11 @@ class BehaviorManager:
         self.features = features if features is not None else {k: bool(v) for k, v in cfg["features"].items()}
         self.follow_cooldown = float(cfg["timing"].get("follow_glance_cooldown_s", 6.0))
         self._last_follow = -1e9
+        # 화면 힐끗보기 사이 최소 간격 (터치·단계 변경·따라 보기 모두). 11/29 실제 로봇: 4분에 24번 힐끗 보느라
+        # 고개가 산만했고, 머리 카메라가 손님에게서 벗어나 얼굴을 놓쳤다. 카드 슬롯 쪽 안내는 예외
+        self.glance_cooldown = float(cfg["timing"].get("glance_cooldown_s", 5.0))
+        self._last_glance = -1e9
+        self._attention = "none"  # 사람 단서의 주의 방향 (robot | screen | away | none)
         self.speech_end_t = 0.0  # 로봇이 마지막으로 말을 끝낸 시각 (무반응 시간은 여기서부터 센다)
         motion_cfg = cfg.get("motion", {})
         self.variant = motion_cfg.get("variant", "expressive")
@@ -136,7 +141,9 @@ class BehaviorManager:
             self._cancel_current()
             self.robot.stop_motion(blend_to_rest=True)
             return True
-        if self.features.get("backchannel") and self.features["motion"] and not self.gaze_off_user:
+        # 다른 곳(옆 사람)을 보며 하는 말에는 끄덕이지 않는다: 로봇에게 하는 말이 아닐 가능성이 크다
+        if (self.features.get("backchannel") and self.features["motion"] and not self.gaze_off_user
+                and self._attention != "away"):
             self.robot.gesture("nod")
             self.robot.posture("listening")
         return False
@@ -150,6 +157,8 @@ class BehaviorManager:
     def on_cues(self, cues: dict[str, Any]) -> None:
         """사람 단서(거리·접근·주의)가 바뀜: 상태 스트립에 보이고, 손님이 화면을 보면 로봇도 잠깐 따라 본다."""
         self.status(zone=cues.get("zone"), approaching=cues.get("approaching"), attention=cues.get("attention"))
+        if cues.get("attention"):
+            self._attention = str(cues["attention"])
         now = time.monotonic()
         if (cues.get("attention") == "screen" and self.features.get("attention") and self.features["gaze"]
                 and not self.robot.is_speaking() and not self.gaze_off_user
@@ -209,7 +218,7 @@ class BehaviorManager:
                 if deferred and self._pending_screen is act:
                     self._pending_screen = None
                     self._apply_screen(act)
-            if act.glance and self.features["gaze"]:
+            if act.glance and self.features["gaze"] and self._glance_allowed(act.glance):
                 self._gaze_off(act.glance_hold_s + 0.6)
                 glance = asyncio.create_task(self.robot.glance(act.glance, act.glance_hold_s))
                 self._side.add(glance)
@@ -258,7 +267,18 @@ class BehaviorManager:
         if self.robot.is_speaking():
             self.robot.stop_speech()
 
+    def _glance_allowed(self, target: str) -> bool:
+        """힐끗보기 간격 제한. 카드 슬롯 쪽은 결제 안내라 항상 본다. 허용하면 시각을 기록한다."""
+        now = time.monotonic()
+        if target != "slot" and now - self._last_glance < self.glance_cooldown:
+            self.log.log("robot.glance_skipped", target=target)
+            return False
+        self._last_glance = now
+        return True
+
     def _spawn_glance(self, target: str, hold_s: float) -> None:
+        if not self._glance_allowed(target):
+            return
         self._gaze_off(hold_s + 0.6)
         task = asyncio.create_task(self.robot.glance(target, hold_s))
         self._side.add(task)

@@ -20,7 +20,12 @@ pytest.importorskip("reachy_mini")
 
 import numpy as np  # noqa: E402
 from reachy_motion.analysis.goto_replay import ik_joints, new_kinematics  # noqa: E402
-from reachy_motion.analysis.limits import ANTENNA_MOTOR, STEWART_MOTOR, urdf_joint_limits  # noqa: E402
+from reachy_motion.analysis.limits import (  # noqa: E402
+    ANTENNA_MOTOR,
+    BODY_MOTOR_PROXY,
+    STEWART_MOTOR,
+    urdf_joint_limits,
+)
 from reachy_motion.backends.mock import MockBackend  # noqa: E402
 from reachy_motion.library.pose import REST, Pose6, RobotState  # noqa: E402
 from reachy_motion.library.spec import Easing  # noqa: E402
@@ -39,6 +44,17 @@ def composed(yaw_deg: float, pitch_deg: float, posture: str, nod: bool = False, 
                  yaw=math.radians(yaw_deg) + off.yaw)
     return clamp_state(RobotState(head=head, antennas=(REST.antennas[0] + ant[0] + wiggle,
                                                         REST.antennas[1] + ant[1] + wiggle)))
+
+
+def player_target(player: MotionPlayer, gaze: str, posture: str, ray=None, nod: bool = False) -> RobotState:
+    """시선 레이어가 실제로 보낼 목표: MotionPlayer._target_state → clamp_state → JointGuard (몸통 따라 돌기 포함)."""
+    player.set_posture(posture)
+    if ray is not None:
+        player.set_user_ray(ray)
+    player.set_gaze(gaze)
+    now = time.perf_counter()
+    player._gesture = ("nod", now - 0.25) if nod else None  # 끄덕임 꼭대기
+    return player.guard.project(clamp_state(player._target_state(now, REST)))
 
 
 def test_unguarded_extremes_would_break_the_policy():
@@ -84,6 +100,12 @@ def test_fast_transitions_from_any_gaze_into_every_motion_pass_the_policy():
     library = cafe_library()
     starts = [guard.project(composed(y, p, posture)) for y, p, posture in
               ((45, 25, "perk_up"), (-45, 25, "tilt"), (45, -25, "thinking"), (0, 0, "listening"), (-45, -25, "neutral"))]
+    # 실제 시선 레이어 목표 (몸통이 시선을 따라 돌아간 자세): 화면·슬롯·손님 좌우 끝
+    followed = [player_target(player, gaze, posture, ray) for gaze, posture, ray in
+                (("screen", "tilt", None), ("slot", "thinking", None), ("user", "perk_up", [0.3, 1.0, -0.6]),
+                 ("user", "listening", [0.3, -1.0, -0.6]))]
+    assert max(abs(math.degrees(s.body_yaw)) for s in followed) > 20.0
+    starts += followed
     slow = []
     for spec in library:
         motion = prepare(spec, player.policy)
@@ -139,3 +161,9 @@ def test_gaze_stream_stays_within_joint_margin_and_speed_limits():
     a_speed = np.degrees(np.abs(np.diff(antennas, axis=0)))[keep] / dt[keep, None]
     assert q_speed.max() <= DEFAULT_POLICY.max_stewart_speed_ratio * STEWART_MOTOR.no_load_deg_s_5v, q_speed.max()
     assert a_speed.max() <= DEFAULT_POLICY.max_antenna_speed_ratio * ANTENNA_MOTOR.no_load_deg_s_5v, a_speed.max()
+    # 몸통이 시선을 따라 돈다 (화면·슬롯·손님 끝). 속도는 머리 시선 상한 안 (따로 다가가던 예전 방식은 268°/s였다)
+    body = np.degrees(np.array([c.body_yaw for c in cmds]))
+    assert np.abs(body).max() > 20.0
+    b_speed = np.abs(np.diff(body))[keep] / dt[keep]
+    assert b_speed.max() <= DEFAULT_POLICY.max_body_speed_ratio * BODY_MOTOR_PROXY.no_load_deg_s_5v, b_speed.max()
+    assert b_speed.max() <= 130.0, b_speed.max()  # 머리 시선 상한 120°/s + 틱 간격 흔들림

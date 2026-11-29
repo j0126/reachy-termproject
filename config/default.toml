@@ -39,17 +39,20 @@ hesitation_s = 8.0        # 입력 대기 중 이만큼 반응이 없으면 NO_R
 pause_after_absent_s = 2.0  # 세션 중 ABSENT가 이만큼 이어지면 PAUSED (총 약 5초)
 pay_pause_after_absent_s = 20.0  # 카드를 넣을 차례에는 훨씬 길게 (지갑을 찾거나 투입구 쪽으로 숙여 얼굴이 잠깐 안 보임)
 resume_window_s = 60.0    # PAUSED에서 이 시간 안에 돌아오면 이어서 주문
+quick_resume_s = 3.0      # 일시정지 뒤 이 안에 다시 보이면 "이어서 하시겠어요?" 없이 하던 질문으로 (얼굴을 잠깐 놓친 경우:
+                          # 11/29 로그에서 1.0–1.2 s). S3 대본의 자리 비움(약 14 s, 일시정지 뒤 약 9 s)은 그대로 묻는다
 greet_repeat_s = 10.0
 card_wait_s = 20.0
 card_remove_s = 10.0
 processing_s = 2.0
 done_reset_s = 8.0
-regreet_after_s = 6.0     # IDLE로 돌아온 뒤에도 사람이 계속 있으면 이만큼 지나 다시 인사
+regreet_after_s = 6.0     # IDLE로 돌아온 뒤에도 사람이 계속 있으면 이만큼 지나 다시 인사 (주문을 마치거나 취소한 그 손님은 제외)
 boredom_after_s = 20.0
-busy_notice_cooldown_s = 30.0
+# 두 번째 사람이 보일 때의 "지금은 이분 주문을 먼저 도와드릴게요"는 세션마다 한 번 (예전 busy_notice_cooldown_s = 30 마다)
 invite_cooldown_s = 12.0  # 멀리 있는 사람을 다시 부르기까지 간격
 seek_help_s = 3.0         # 로봇이 말을 끝낸 뒤 대답 없이 로봇을 이만큼 쳐다보면 도움 요청으로 본다
 follow_glance_cooldown_s = 6.0
+glance_cooldown_s = 5.0   # 화면 힐끗보기 사이 최소 간격 (터치·단계 변경·따라 보기 공통, 카드 슬롯 안내는 예외)
 chip_settle_s = 1.5       # 추천 화면에서 취향 칩을 누른 뒤 이만큼 손이 멈추면 바뀐 추천을 한 번 말한다
 
 [vision]
@@ -99,13 +102,23 @@ gaze_smoothing = 0.25       # 0-1, 클수록 목표를 빨리 따라감
 gaze_yaw_limit_deg = 45.0
 gaze_pitch_limit_deg = 25.0
 user_ray_timeout_s = 1.0    # 손님 방향 정보가 이보다 오래되면 시선을 그대로 둠
-gaze_min_joint_margin_deg = 14.0  # 시선 목표의 Stewart 관절 여유 하한 (HW4 정책 10°보다 넉넉히: 작업 공간 가장자리에선
+gaze_min_joint_margin_deg = 18.0  # 시선 목표의 Stewart 관절 여유 하한 (HW4 정책 10°보다 넉넉히: 작업 공간 가장자리에선
                                   # 추종 오차가 커짐, MuJoCo 점검에서 여유 11°일 때 3.7° 오차 vs 20° 이상이면 0.3° 이내)
+                                  # 14 → 18: 머리-몸통 간격 확보 (11/29 실제 로봇에서 화면·슬롯을 볼 때 간섭)
+gaze_body_follow = 0.8      # 시선 yaw 중 데드밴드를 넘는 부분의 이 비율만큼 몸통도 돈다 (0 = 머리만, 예전 방식)
+gaze_body_deadband_deg = 10.0  # 이보다 작은 시선 yaw는 머리만 (손님 얼굴의 작은 흔들림에 몸통이 움직이지 않게)
+gaze_pitch_down_max_deg = 18.0  # 자세·끄덕임까지 더한 최종 숙임 상한 (숙일수록 턱이 몸통에 가까워짐)
+gaze_user_deadband_deg = 2.5    # 손님 얼굴 방향이 이보다 적게 바뀌면 머리를 움직이지 않는다 (검출 흔들림 → 머리·안테나 떨림)
+gaze_glance_fraction = 0.6      # 화면 힐끗보기: 손님 쪽에서 화면 쪽으로 이 비율만큼만 (끝까지 보면 얼굴이 카메라 밖으로)
+glance_min_hold_s = 1.0         # 힐끗보기 최소 유지 시간 (명령→움직임 지연 약 450 ms: 짧으면 까딱하고 끝남)
+# 위 세 값과 관절 여유 18°의 근거 (11/29, SDK MJCF 충돌 형상으로 머리-몸통 최소 간격 측정):
+#   예전(머리만 돌림, 여유 14°) 화면·슬롯·손님 쪽 시선 200가지 중 최악 -0.6 mm(겹침) / HW4 모션을 정면에서 시작하면 3.8 mm 이상
 keepalive_s = 0.5           # 시선이 멈춰 있어도 이 간격으로 목표를 다시 보냄
 label_delay_s = 0.1         # 키프레임 라벨을 이만큼 늦게 냄 (명령→실제 머리 움직임 지연, HW4 실측 약 0.19 s)
 transition_max_rot_dps = 150.0   # 감정 모션 앞 전이의 회전 속도 상한 (HW4 기본 60: 슬롯을 보던 자세에서 1.7 s 걸림 → 0.6 s)
 transition_max_antenna_dps = 360.0
-transition_min_s = 0.3          # 전이 최소 시간 (HW4 기본 0.5). 빨라진 전이도 HW4 prepare_timeline이 매번 검사
+transition_max_body_dps = 90.0   # 전이의 몸통 회전 속도 상한 (HW4 기본 45: 시선을 따라 돈 몸통 28°를 되돌리는 데 1.2 s → 0.6 s)
+transition_min_s = 0.3         # 전이 최소 시간 (HW4 기본 0.5). 빨라진 전이도 HW4 prepare_timeline이 매번 검사
 sound_offset_ms = 0.0       # 모션 효과음을 YAML 시각보다 늦추거나(+) 당김(-) (HW4 offset_ms)
 
 [motion.sync_labels]      # 이 키프레임이 시작될 때 화면·음성을 띄움 (HW4 YAML의 head 트랙 라벨)
@@ -126,5 +139,29 @@ backchannel = true        # 손님이 말을 시작하면 끄덕임, 화면을 �
 context_talk = true       # 날씨·시간대 인사와 추천 (오퍼레이터가 날씨 설정)
 auto_staff = true         # 못 알아들은 말이 세 번 이어지면 직원 호출 (소음이 큰 발표장에서는 끌 수 있음)
 
+[llm]                     # LLM 보조 해석 (reachy_cafe/dialogue/llm_nlu.py): 규칙이 못 알아들은 말·여러 메뉴 주문만
+enabled = true            # false = 규칙 NLU만 (with/without 비교용)
+autostart = true          # 키오스크를 켤 때 llama-server를 같이 띄우고 끝날 때 끈다 (이미 떠 있으면 그대로 씀)
+base_url = "http://127.0.0.1:8091/v1"   # 8080은 이 PC의 다른 프로그램이 쓴다
+model = "gemma-4-E4B-it-Q4_0"           # = [llm_server] alias
+timeout_s = 4.0           # 이 안에 답이 없으면 규칙 결과로 (11/29 실측: 옵션 대답 0.45–0.55 s, 메뉴 2–3개 주문 1.8–2.1 s)
+retry_s = 15.0            # 서버가 꺼져 있으면 이 시간 동안은 묻지 않는다
+
+[llm_server]              # HW3 A0와 같은 llama.cpp + Gemma 4 E4B Q4_0 (Whisper large-v3-turbo와 함께 8 GB GPU)
+exe = "%LOCALAPPDATA%/Programs/llama.cpp/b11680-cuda13.4/llama-server.exe"  # CUDA 13.4 빌드 (RTX 50 시리즈)
+model_repo = "ggml-org/gemma-4-E4B-it-GGUF"
+model_file = "gemma-4-E4B-it-Q4_0.gguf"
+model_revision = "b8093469224f83f5c38f691eb906c380e9e63114"
+alias = "gemma-4-E4B-it-Q4_0"
+host = "127.0.0.1"
+port = 8091
+ctx_size = 4096           # 시스템 프롬프트(메뉴·예시) + 손님 말 한 번이면 충분 (대화 기록을 쌓지 않는다)
+n_gpu_layers = 99
+parallel = 1
+extra_args = ["--jinja", "--flash-attn", "on", "--reasoning", "off", "--cors-origins", "localhost",
+              "--no-cors-credentials"]
+
 [logging]
 dir = "logs"
+record_motion = true      # 보낸 명령·실제 자세를 logs/<세션>/motion_cmd.csv·motion_meas.csv에 (약 15 KB/s)
+                          # 분석: python tools/motion_replay.py logs/<세션>  (추종 오차·끊김·튐·머리-몸통 간격)

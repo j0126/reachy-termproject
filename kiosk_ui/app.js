@@ -24,7 +24,7 @@
       temp: "온도", hot: "따뜻하게", ice: "아이스", size: "사이즈", regular: "레귤러", large: "라지",
       addToCart: "담기", cartTitle: "주문 확인", total: "합계", pay: "결제하기", more: "더 주문하기",
       qty: (n) => `${n}잔`,
-      payInsert: "카드를 아래 투입구에 넣어 주세요", payProcessing: "결제 중이에요", payRemove: "카드를 빼 주세요",
+      payInsert: "IC칩 쪽부터 투입구에 꽂아 주세요", payProcessing: "결제 중이에요", payRemove: "카드를 빼 주세요",
       payFallback: "화면으로 결제 (데모)", doneLabel: "주문번호", thanks: "감사합니다! 음료가 준비되면 불러 드릴게요",
       pausedWait: "잠시 기다릴게요", pausedSub: "돌아오시면 이어서 주문할 수 있어요",
       resumeQ: "주문을 이어서 하시겠어요?", yes: "네, 이어서", no: "아니요, 취소",
@@ -63,7 +63,7 @@
       temp: "Temperature", hot: "Hot", ice: "Iced", size: "Size", regular: "Regular", large: "Large",
       addToCart: "Add", cartTitle: "Your order", total: "Total", pay: "Pay", more: "Order more",
       qty: (n) => `× ${n}`,
-      payInsert: "Please insert your card below", payProcessing: "Processing payment", payRemove: "Please take your card",
+      payInsert: "Insert your card chip end first", payProcessing: "Processing payment", payRemove: "Please take your card",
       payFallback: "Pay on screen (demo)", doneLabel: "Order number", thanks: "Thank you! We'll call you when it's ready",
       pausedWait: "I'll wait for you", pausedSub: "Come back to continue your order",
       resumeQ: "Continue your order?", yes: "Yes, continue", no: "No, cancel",
@@ -314,7 +314,7 @@
     }
     const remove = d.step === "remove";
     return `<div class="pay"><div class="amount">${price(d.total)}</div>
-      <div class="card-anim ${remove ? "remove" : "insert"}"><div class="cardpic"></div><div class="slot blink"></div></div>
+      <div class="card-anim ${remove ? "remove" : "insert"}"><div class="cardclip"><div class="cardpic"><span class="ic"></span></div></div><div class="slot blink"></div></div>
       <h1 class="title">${esc(remove ? t.payRemove : t.payInsert)}</h1><div class="arrow">${remove ? "↑" : "↓"}</div>
       ${d.fallback && !remove ? `<button class="btn" data-action="pay_fallback">${esc(t.payFallback)}</button>` : ""}</div>`;
   }

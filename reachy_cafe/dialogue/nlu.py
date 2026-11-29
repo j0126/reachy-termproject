@@ -58,6 +58,8 @@ class Intent:
     ordinal: int | None = None                                  # "첫 번째 걸로" = 1, "오른쪽 거" = -1 (마지막)
     change: bool = False                                        # "바꿔 주세요" (장바구니에서 이름으로 고치기)
     more: bool = False                                          # "하나 더"
+    bare: bool = False                                          # 메뉴 이름만 단독으로 ("라떼.", "라떼요")
+    qty_mode: str | None = None                                 # change_qty: set(그 수량으로) | add(더) | remove(빼기)
 
     def summary(self) -> dict[str, Any]:
         out: dict[str, Any] = {"intent": self.name}
@@ -92,7 +94,11 @@ REJECT = REJECT_SWEET + ["너무써", "써요", "다른거", "다른걸", "별�
                          "don't like", "do not like", "not that", "other one"]
 CHECKOUT = ["결제", "계산", "그게다", "이게다", "다됐", "주문할게", "주문완료", "pay", "checkout", "check out",
             "that's all", "that is all", "that's it", "i'm done"]
-ADD_MORE = ["더주문", "추가로", "추가할", "더시킬", "order more", "add another", "something more"]
+ADD_MORE = ["더주문", "추가로", "추가할", "더시킬", "추가주문", "메뉴더", "더고를", "order more", "add another",
+            "something more", "another drink"]
+# 장바구니·완료 화면에서 "다른 메뉴도 주문하고 싶어요", "다른 거 시킬래요" = 메뉴를 더 고른다 (추천 중의 "다른 거요"는 거절)
+OTHER_ITEM = ["다른메뉴", "다른거", "다른걸", "다른것", "other drink", "something else"]
+ORDER_VERB = ["주문", "시킬", "시키", "고를", "골라", "볼게", "보고", "살게", "order", "get", "pick"]
 EXPLAIN = ["뭐예요", "뭐에요", "뭔가요", "뭔데", "뭐야", "무슨맛", "어떤맛", "맛이어때", "설명", "들어가",
            "what is", "what s", "whats", "tell me about", "what does", "taste like", "how does it taste"]
 REPEAT = ["다시말", "뭐라고", "못들었", "again", "repeat", "pardon"]
@@ -176,8 +182,10 @@ _QUESTION = ["뭐가", "뭐야", "뭐예요", "어떤게", "어떤거", "어때"
 
 ICE = ["아이스", "차가운", "차갑게", "시원하게", "시원한", "iced", "ice", "cold"]
 HOT = ["따뜻한", "따뜻하게", "따듯한", "따듯하게", "뜨거운", "뜨겁게", "핫", "hot", "warm"]
-LARGE = ["라지", "큰거", "큰걸", "크게", "큰사이즈", "그란데", "벤티", "large", "big", "grande", "venti"]
-REGULAR = ["레귤러", "작은", "작게", "보통", "기본", "톨", "regular", "small", "medium", "tall", "normal size"]
+# Whisper가 받아 적는 변형도 넣는다 ("레귤라", "레굴러" 등). 실제 로그의 "레고롱"·"레게 러브"는 너무 달라 넣지 않는다
+LARGE = ["라지", "라아지", "라쥐", "큰거", "큰걸", "크게", "큰사이즈", "그란데", "벤티", "large", "big", "grande", "venti"]
+REGULAR = ["레귤러", "레귤라", "레귤로", "레굴러", "레규러", "래귤러", "레귤", "작은", "작게", "보통", "기본", "톨", "스몰",
+           "regular", "small", "medium", "tall", "normal size"]
 
 NO_CAFFEINE = ["커피말고", "커피아닌", "커피가아닌", "커피없는", "커피가없는", "커피안들어", "커피빼고", "커피는빼", "논커피",
                "카페인없", "카페인이없", "디카페인", "카페인빼", "without coffee", "no coffee", "not coffee",
@@ -309,6 +317,11 @@ class NLU:
             return ranked[0][0], ranked[0][1], candidates, {}
         return None, (ranked[0][1] if ranked else 0.0), candidates, {}
 
+    def distinct_items(self, text: str) -> int:
+        """문장에 나온 서로 다른 메뉴 수 (LLM 보조 해석을 부를지: 여러 메뉴를 말했는데 규칙이 하나만 잡았나)."""
+        norm = normalize(text)
+        return len({m[2] for m in self._mentions(compact(norm), norm.split())})
+
     def _mentions(self, comp: str, tokens: list[str]) -> list[tuple[int, int, str, str]]:
         """문장 속 모든 메뉴 언급 (시작, 끝, id, 별칭). 긴 별칭부터, 겹치지 않게 (comp 기준 위치)."""
         taken = [False] * len(comp)
@@ -355,7 +368,9 @@ class NLU:
             for token in normalize(part).split():
                 m = _JOIN_SUFFIX.match(token)
                 stem = m.group(1) if m else ""
-                if m and (_QTY_STEM.match(stem) or self._mentions(compact(stem), [stem])):
+                # 메뉴·수량 뒤만이 아니라 옵션 뒤의 "랑"도 나눈다: "아이스 아메리카노 레귤러랑 따뜻한 라떼"
+                if m and (_QTY_STEM.match(stem) or self._mentions(compact(stem), [stem])
+                          or self._size(stem, compact(stem)) or self._temp(stem, compact(stem))):
                     current.append(stem)
                     chunks.append(" ".join(current))
                     current = []
@@ -421,6 +436,18 @@ class NLU:
         for word, n in _SIDE.items():
             if word in comp:
                 return n
+        return None
+
+    def _qty_mode(self, norm: str, comp: str) -> str | None:
+        """수량 말의 뜻: remove("두 잔 빼 주세요"·"하나 취소") | add("하나 더"·"두 잔 추가") | set("두 잔만"·"세 잔으로"·
+        "같은 거 세 잔"). 아무 표시가 없으면 None (메뉴 이름이 없을 때는 set으로 본다)."""
+        if _has(norm, comp, REMOVE + ["취소"]):
+            return "remove"
+        if self._more(norm) or "추가" in comp or "more" in norm.split():
+            return "add"
+        if (re.search(r"(?:잔|개|컵)(?:만|으로|로)", comp) or "같은거" in comp or "같은걸" in comp or "같은것" in comp
+                or _has(norm, comp, ["make it", "only"])):
+            return "set"
         return None
 
     @staticmethod
@@ -585,10 +612,23 @@ class NLU:
             _has(norm, comp, REJECT_SWEET) and not _has(norm, comp, LESS_SWEET))
 
         # 3) 명시적인 동작이 먼저
+        # 수량만 고치기 (장바구니·옵션): "같은 거 세 잔 줘", "그냥 두 개만 주문할게", "두 잔 빼 주세요", "하나 더요",
+        # "라떼는 두 잔으로". 예전에는 못 알아듣거나 LLM이 새 주문으로 받아 온도·사이즈를 다시 물었다 (11/29).
+        # "두 잔 취소"가 주문 전체 취소가 되지 않게 취소 판정보다 먼저 본다
+        if (context in ("cart", "options") and qty and not negated and not (temp or size)
+                and not _has(norm, comp, ADD_MORE)):  # "하나 더 주문할게요" = 다른 메뉴를 더 고른다 (add_more)
+            mode = self._qty_mode(norm, comp)
+            if item_id is None or mode == "set":
+                return make("change_qty", item=item_id, qty=qty, qty_mode=mode or "set")
         if item_id and not negated and _has(norm, comp, REMOVE + ["취소"]):
             return make("remove_item", item=item_id, score=score, qty=qty, temp=temp, size=size)
         if item_id is None and _has(norm, comp, CANCEL):
             return make("cancel")
+        # 장바구니 확인·완료 때 "하나 더 주문할게요"·"다른 메뉴도 주문하고 싶어요"는 메뉴를 더 고르러 간다. 예전에는
+        # "주문할게"(결제)·"다른 거"(거절)가 먼저 걸리거나 못 알아들었다 (11/29 실제 로봇)
+        if item_id is None and context in ("cart", "done") and (
+                _has(norm, comp, ADD_MORE) or (_has(norm, comp, OTHER_ITEM) and _has(norm, comp, ORDER_VERB))):
+            return make("add_more")
         if rejected and not negated:
             return make("reject_feedback", reason=self._reject_reason(norm, comp), prefs=prefs)
         if _has(norm, comp, RECOMMEND):
@@ -597,15 +637,17 @@ class NLU:
         if item_id and not negated and _has(norm, comp, EXPLAIN):
             return make("explain_item", item=item_id, score=score)
         if item_id:
+            bare = (len(mentions) == 1 and mentions[0][0] == 0 and comp[mentions[0][1]:] in ("", "요", "이요")
+                    and not (qty or temp or size))
             return make("order_item", item=item_id, qty=qty, temp=temp, size=size, score=score,
-                        candidates=candidates)
+                        candidates=candidates, bare=bare)
         # 5) "첫 번째 걸로", "오른쪽 거요": 화면에 보이는 후보·대안 중 몇 번째인지 (FSM이 목록에서 고른다)
         ordinal = self._ordinal(norm, comp)
         if ordinal is not None:
             return make("choose", ordinal=ordinal)
         # 6) 옵션을 묻는 중이면 온도·사이즈가 우선
         if option_context and (temp or size):
-            return make("set_option", temp=temp, size=size)
+            return make("set_option", temp=temp, size=size, qty=qty)  # "아이스 두 잔": 옵션과 수량을 같이
         # 7) "네, 커피 말고요"처럼 취향이 들어 있으면 취향으로 본다
         if prefs and not option_context and context not in ("pay", "done"):
             return make("preference", prefs=prefs)

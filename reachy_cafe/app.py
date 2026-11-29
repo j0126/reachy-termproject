@@ -16,6 +16,7 @@ from .behavior.robot_api import RobotOutputs
 from .bus import Event, EventBus, EventLog
 from .config import CONFIG_DIR, ROOT
 from .dialogue.fsm import InteractionManager, Ov
+from .dialogue.llm_nlu import LLMInterpreter
 from .dialogue.menu import Menu, OrderCounter
 from .dialogue.nlg import NLG
 from .dialogue.nlu import NLU
@@ -60,6 +61,11 @@ class App:
         self.fsm = InteractionManager(cfg, self.menu, self.nlu, self.behavior,
                                       OrderCounter(ROOT / "state" / "order_counter.txt"), self.log,
                                       on_lock_primary=self.estimator.lock_primary, features=self.features)
+        # LLM 보조 해석: 규칙 NLU가 못 알아들은 말·여러 메뉴 주문만 (FSM.llm_request가 고른다)
+        llm_cfg = cfg.get("llm", {})
+        self.llm = LLMInterpreter(llm_cfg, self.menu) if llm_cfg.get("enabled") else None
+        self._llm_proc: Any = None  # autostart로 띄운 llama-server (끝날 때 끈다)
+        self._llm_tasks: set[asyncio.Task[Any]] = set()
         self._ticks = 0
         self._face_key: tuple[Any, ...] = ()
         self._cues: dict[str, Any] = self.estimator.cues()
@@ -100,9 +106,44 @@ class App:
         self.behavior.set_lang(self.behavior.lang)  # 음성 인식 언어를 현재 세션 언어로
 
     # ---- 실행 ---------------------------------------------------------------
+    async def _start_llm(self) -> None:
+        """LLM 서버가 없으면 같이 띄운다 (모델 로딩은 로봇 연결과 겹쳐서 진행). 못 띄우면 규칙 NLU만."""
+        if self.llm is None:
+            return
+        if await asyncio.to_thread(self.llm.healthy):
+            self.log.log("llm.ready", base_url=self.llm.base_url, started=False)
+            return
+        if not self.cfg["llm"].get("autostart"):
+            self.log.log("llm.unavailable", reason="server not running", base_url=self.llm.base_url)
+            return
+        from .llm_server import start_server
+
+        log_path = None if self.log.path is None else self.log.path.parent / "llm_server.log"
+        self._llm_proc = await asyncio.to_thread(start_server, self.cfg, log_path)
+        if self._llm_proc is None:
+            self.log.log("llm.unavailable", reason="llama-server or model not installed")
+            print("  LLM 서버를 띄울 수 없습니다 (llama-server 또는 모델 없음) → 규칙 NLU만 사용")
+            return
+        self.log.log("llm.starting", pid=self._llm_proc.pid, log=str(log_path))
+        print(f"  LLM 서버 시작 중 (pid {self._llm_proc.pid}) — 준비되면 못 알아들은 말을 LLM이 다시 해석")
+
+    async def _interpret(self, event: Event, request: dict[str, Any]) -> None:
+        """LLM 보조 해석 뒤에 FSM으로 넘긴다. 실패·시간 초과·그사이 상태가 바뀌면 규칙 결과로."""
+        assert self.llm is not None
+        intent = await asyncio.to_thread(self.llm.interpret, request["text"], request["situation"])
+        last = dict(self.llm.last)
+        current = self.fsm.llm_request_current(request)
+        self.log.log("nlu.llm", text=request["text"], situation=request["situation"], rule=request["rule"],
+                     ms=last.get("ms"), raw=last.get("raw"), error=last.get("error"), used=bool(intent and current),
+                     **({"llm_intent": intent.name} if intent else {}))
+        if intent is not None and current:
+            event.data["intent"] = intent
+        self.route(event, time.monotonic())
+
     async def run(self) -> None:
         loop = asyncio.get_running_loop()
         self.bus.bind_loop(loop)
+        await self._start_llm()
         try:
             await self._start_robot()  # 실제 로봇 연결은 30초까지 걸린다
         except BaseException:
@@ -140,6 +181,9 @@ class App:
             self.log.close()
 
     async def _close_robot(self) -> None:
+        if self._llm_proc is not None:  # 키오스크가 띄운 LLM 서버는 같이 끈다
+            self._llm_proc.terminate()
+            self._llm_proc = None
         close = getattr(self.robot, "close", None)
         if callable(close):
             try:
@@ -151,6 +195,15 @@ class App:
         while True:
             event = await self.bus.get()
             try:
+                if event.kind == "speech.utterance" and self.llm is not None and "intent" not in event.data:
+                    request = self.fsm.llm_request(str(event.get("text", "")))
+                    if request is not None:  # LLM을 기다리는 동안에도 다른 이벤트(터치·얼굴)는 계속 처리한다
+                        # 여러 메뉴 주문은 LLM이 2초쯤 걸린다: 들은 말과 '생각 중'을 상태 띠에 먼저 띄운다
+                        self.behavior.status(heard=request["text"], activity="thinking")
+                        task = asyncio.create_task(self._interpret(event, request))
+                        self._llm_tasks.add(task)
+                        task.add_done_callback(self._llm_tasks.discard)
+                        continue
                 self.route(event, time.monotonic())
             except Exception as exc:
                 self.log.log("error", where="dispatch", kind=event.kind, error=repr(exc))
