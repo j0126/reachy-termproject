@@ -51,6 +51,32 @@ def iou(a: tuple[float, float, float, float], b: tuple[float, float, float, floa
     return inter / union if union > 1e-12 else 0.0
 
 
+def make_thumbnails(rgb: np.ndarray, boxes: list[tuple[float, float, float, float]], ids: list[int],
+                    primary: int | None, width: int = 240) -> dict[str, bytes]:
+    """카메라 프레임(RGB) → 폭 width의 JPEG 두 장: raw(원본 + 얼굴 박스), blur(흐리게 + 얼굴 박스, 청중 화면용).
+    박스는 정규화 좌표. 주 손님은 주황 굵게, 나머지는 회색. 이미지는 메모리에만 있고 저장하지 않는다."""
+    import io
+
+    from PIL import Image, ImageDraw, ImageFilter
+
+    img = Image.fromarray(rgb)
+    height = max(1, round(img.height * width / img.width))
+    small = img.resize((width, height), Image.BILINEAR)
+    out: dict[str, bytes] = {}
+    for name, base in (("raw", small), ("blur", small.filter(ImageFilter.GaussianBlur(radius=6)))):
+        frame = base.copy()
+        draw = ImageDraw.Draw(frame)
+        for i, (x0, y0, x1, y1) in enumerate(boxes):
+            main = i == primary
+            draw.rectangle((x0 * width, y0 * height, x1 * width, y1 * height),
+                           outline=(232, 119, 46) if main else (190, 180, 170), width=3 if main else 2)
+            draw.text((x0 * width + 3, y0 * height + 2), str(ids[i]) if i < len(ids) else "", fill=(255, 255, 255))
+        buf = io.BytesIO()
+        frame.save(buf, format="JPEG", quality=70)
+        out[name] = buf.getvalue()
+    return out
+
+
 class FaceTracker:
     """프레임 사이 얼굴 상자를 IoU로 이어 같은 사람에게 같은 id를 준다 (잠깐 놓쳐도 max_missing 프레임까지 유지)."""
 
@@ -103,6 +129,20 @@ class FacePerception:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._model: dict[str, Any] | None = None
+        # 머리가 빨리 도는 동안은 손님 방향을 갱신하지 않는다. 영상은 WebRTC로 늦게 오는데 머리 자세는 지금 값이라,
+        # 움직이는 중에는 둘이 어긋나 방향이 틀린다 → 머리가 틀린 쪽으로 튀었다 돌아옴 (11/29 모션 기록: 힐끗보기 뒤
+        # 2–3 s 동안 −3.9 → −19.5 → −7.6°, 한 번은 −39.7°까지). 천천히 따라가는 정도는 그대로 갱신한다
+        self.ray_window_s = float(vision.get("ray_still_window_s", 0.35))
+        self.ray_max_motion = math.radians(float(vision.get("ray_max_motion_deg", 6.0)))
+        self._pose_hist: list[tuple[float, np.ndarray]] = []
+        self.rays_skipped = 0
+        # 카메라 썸네일 (계획 5.2: 240 px JPEG, 5 fps, 얼굴 박스, 블러 옵션). 오퍼레이터·청중 화면에 보여 주기만 하고
+        # 저장하지 않는다. 얼굴 인식이 실제로 무엇을 잡는지 눈으로 확인하는 용도 (/camera.jpg)
+        self.thumb_on = bool(vision.get("thumbnail", True))
+        self.thumb_width = int(vision.get("thumbnail_width", 240))
+        self.thumb_period = 1.0 / max(0.5, float(vision.get("thumbnail_fps", 5.0)))
+        self._thumb_t = -math.inf
+        self.thumbs: dict[str, bytes] = {}  # {"raw": JPEG, "blur": JPEG} — 통째로 바꿔 끼워 다른 스레드가 읽어도 안전
         self.frames = 0
         self.no_frame = 0
         self.proc_ms = 0.0
@@ -201,6 +241,12 @@ class FacePerception:
                  for fid, box, ang in zip(ids, boxes, angles)]
         self.bus.publish_threadsafe("vision.faces", faces=[f.to_dict() for f in faces], source="camera")
         self._update_gaze(faces, boxes, head_pose, width, height)
+        if self.thumb_on and time.monotonic() - self._thumb_t >= self.thumb_period:
+            self._thumb_t = time.monotonic()
+            try:
+                self.thumbs = make_thumbnails(rgb, boxes, ids, self._primary_index(faces), self.thumb_width)
+            except Exception as exc:  # noqa: BLE001 - 썸네일이 안 돼도 인식은 계속
+                log.warning("thumbnail failed: %s", exc)
         self.proc_ms = (time.perf_counter() - t0) * 1000.0
         self.frames += 1
         self._stats(len(faces))
@@ -220,15 +266,37 @@ class FacePerception:
         if model is None:
             return
         self._model = model
-        want = self.primary_id() if self.primary_id is not None else None
-        index = next((i for i, f in enumerate(faces) if f.id == want), None)
-        if index is None:
-            index = max(range(len(faces)), key=lambda i: faces[i].h)
+        if self._head_moving(head_pose):
+            self.rays_skipped += 1
+            return
+        index = self._primary_index(faces)
         x0, y0, x1, y1 = boxes[index]
         cal_w, cal_h = model.get("resolution", (width, height))
         u = (x0 + x1) / 2.0 * cal_w  # K는 캘리브레이션 해상도 기준 → 정규화 좌표에서 바로 그 해상도로
         v = (y0 + EYE_LEVEL * (y1 - y0)) * cal_h
         self.on_user_ray(pixel_ray_world(u, v, model, head_pose))
+
+    def _primary_index(self, faces: list[Face]) -> int | None:
+        """주 손님 얼굴의 번호 (추정기가 고정한 id, 없으면 가장 큰 얼굴)."""
+        if not faces:
+            return None
+        want = self.primary_id() if self.primary_id is not None else None
+        index = next((i for i, f in enumerate(faces) if f.id == want), None)
+        return index if index is not None else max(range(len(faces)), key=lambda i: faces[i].h)
+
+    def _head_moving(self, head_pose: np.ndarray, now: float | None = None) -> bool:
+        """최근 ray_window_s 안에 머리가 ray_max_motion보다 많이 돌았나 (지금 자세와 그 사이 자세들의 회전 각도)."""
+        now = time.monotonic() if now is None else now
+        rot = np.asarray(head_pose, dtype=np.float64)[:3, :3]
+        self._pose_hist = [(t, r) for t, r in self._pose_hist if now - t <= self.ray_window_s]
+        moving = False
+        for _t, r in self._pose_hist:
+            cos = (np.trace(r.T @ rot) - 1.0) / 2.0
+            if math.acos(max(-1.0, min(1.0, cos))) > self.ray_max_motion:
+                moving = True
+                break
+        self._pose_hist.append((now, rot.copy()))
+        return moving
 
     def _stats(self, n_faces: int) -> None:
         self._stats_frames += 1
@@ -237,5 +305,5 @@ class FacePerception:
             fps = self._stats_frames / (now - self._stats_t)
             self.fps_measured = fps
             self.bus.log_threadsafe("vision.stats", fps=round(fps, 1), proc_ms=round(self.proc_ms, 1),
-                                    faces=n_faces, no_frame=self.no_frame)
-            self._stats_t, self._stats_frames, self.no_frame = now, 0, 0
+                                    faces=n_faces, no_frame=self.no_frame, rays_skipped=self.rays_skipped)
+            self._stats_t, self._stats_frames, self.no_frame, self.rays_skipped = now, 0, 0, 0

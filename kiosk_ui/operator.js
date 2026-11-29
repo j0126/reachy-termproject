@@ -182,5 +182,25 @@
     if (atBottom) log.scrollTop = log.scrollHeight;
   }
 
+  // ---- 카메라 썸네일 (얼굴 인식이 보는 화면, 5 fps). 204면 실제 로봇 카메라가 아직 없음 -----------------
+  function pollCamera() {
+    if (document.hidden) { setTimeout(pollCamera, 1000); return; }
+    fetch(`/camera.jpg?t=${Date.now()}`, { cache: "no-store" }).then((r) => {
+      if (r.status !== 200) throw new Error("no camera");
+      return r.blob();
+    }).then((blob) => {
+      const img = $("camView");
+      const old = img.src;
+      img.src = URL.createObjectURL(blob);
+      if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+      $("camNote").textContent = "얼굴 인식이 보는 화면 (저장하지 않음)";
+      setTimeout(pollCamera, 200);
+    }).catch(() => {
+      $("camNote").textContent = "카메라 없음: 실제 로봇이 연결되면 보입니다 (저장하지 않음)";
+      setTimeout(pollCamera, 2000);
+    });
+  }
+
   connect();
+  pollCamera();
 })();

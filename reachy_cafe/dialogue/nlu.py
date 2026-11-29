@@ -92,7 +92,8 @@ RECOMMEND = ["추천", "뭐가맛있", "뭐마실", "뭐가좋", "골라줘", "�
 REJECT_SWEET = ["너무달", "달아요", "too sweet"]
 REJECT = REJECT_SWEET + ["너무써", "써요", "다른거", "다른걸", "별로", "too bitter", "something else", "another one",
                          "don't like", "do not like", "not that", "other one"]
-CHECKOUT = ["결제", "계산", "그게다", "이게다", "다됐", "주문할게", "주문완료", "pay", "checkout", "check out",
+CHECKOUT = ["결제", "계산", "그게다", "이게다", "다됐", "주문할게", "주문완료", "주문해", "주문넣", "이대로", "그대로",
+            "pay", "checkout", "check out",
             "that's all", "that is all", "that's it", "i'm done"]
 ADD_MORE = ["더주문", "추가로", "추가할", "더시킬", "추가주문", "메뉴더", "더고를", "order more", "add another",
             "something more", "another drink"]
@@ -438,6 +439,18 @@ class NLU:
                 return n
         return None
 
+    def _variants(self, comp: str) -> list[dict[str, Any]]:
+        """수량 표현("3잔", "두 개")마다 그 앞 조각의 옵션: "레귤러3잔은라지2잔" → [레귤러 3, 라지 2]."""
+        out: list[dict[str, Any]] = []
+        start = 0
+        for m in _KO_QTY_RE.finditer(comp):
+            seg = comp[start:m.start()]
+            token = m.group(1)
+            qty = int(token) if token.isdigit() else _KO_QTY[token]
+            out.append({"temp": self._temp(seg, seg), "size": self._size(seg, seg), "qty": qty})
+            start = m.end()
+        return out
+
     def _qty_mode(self, norm: str, comp: str) -> str | None:
         """수량 말의 뜻: remove("두 잔 빼 주세요"·"하나 취소") | add("하나 더"·"두 잔 추가") | set("두 잔만"·"세 잔으로"·
         "같은 거 세 잔"). 아무 표시가 없으면 None (메뉴 이름이 없을 때는 set으로 본다)."""
@@ -612,10 +625,27 @@ class NLU:
             _has(norm, comp, REJECT_SWEET) and not _has(norm, comp, LESS_SWEET))
 
         # 3) 명시적인 동작이 먼저
+        # 같은 메뉴를 옵션별로 나누기 (장바구니·옵션): "레귤러 3잔은 라지 2잔 이렇게요" = 그 메뉴를 레귤러 3 + 라지 2로,
+        # "라지 사이즈 2개 추가해 줘" = 같은 메뉴 라지 2잔을 더. 예전에는 줄 하나의 옵션·수량을 바꿔 버렸다 (11/29 19:34)
+        asks_rec = _has(norm, comp, RECOMMEND)  # "달콤한 음료 하나 추천해 줘": 수량 고치기가 아니다 (11/29 20:26)
+        if context in ("cart", "options") and not negated and len(distinct) <= 1 and not asks_rec:
+            variants = self._variants(comp)
+            adding = context == "cart" and (self._more(norm) or "추가" in comp)
+            if variants and all(v["temp"] or v["size"] for v in variants):
+                rows = [{"item": item_id, **v, "notes": []} for v in variants]
+                if len(variants) >= 2:
+                    return make("edit_lines", item=item_id, items=rows, qty_mode="set")
+                if adding:
+                    return make("edit_lines", item=item_id, items=rows, qty_mode="add")
+            elif adding and (temp or size):
+                # "같은 걸로 레귤러 사이즈를 하나 추가해 줘": 단위 없는 수량("하나")도 같은 메뉴 줄을 더한다
+                # (예전에는 옵션 바꾸기로 받아 라지 한 잔이 레귤러 한 잔으로 바뀌었다)
+                rows = [{"item": item_id, "temp": temp, "size": size, "qty": qty or 1, "notes": []}]
+                return make("edit_lines", item=item_id, items=rows, qty_mode="add")
         # 수량만 고치기 (장바구니·옵션): "같은 거 세 잔 줘", "그냥 두 개만 주문할게", "두 잔 빼 주세요", "하나 더요",
         # "라떼는 두 잔으로". 예전에는 못 알아듣거나 LLM이 새 주문으로 받아 온도·사이즈를 다시 물었다 (11/29).
         # "두 잔 취소"가 주문 전체 취소가 되지 않게 취소 판정보다 먼저 본다
-        if (context in ("cart", "options") and qty and not negated and not (temp or size)
+        if (context in ("cart", "options") and qty and not negated and not (temp or size) and not asks_rec
                 and not _has(norm, comp, ADD_MORE)):  # "하나 더 주문할게요" = 다른 메뉴를 더 고른다 (add_more)
             mode = self._qty_mode(norm, comp)
             if item_id is None or mode == "set":

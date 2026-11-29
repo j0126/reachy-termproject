@@ -42,8 +42,8 @@ def test_sentences(menu: Menu) -> None:
         "죄송해요, 아인슈페너는 오늘 품절이에요. 비슷한 바닐라 라떼나 카페모카는 어떠세요?"
     assert nlg.text("confirm_cart", "ko", lines=[{"item": "latte", "qty": 1, "temp": "hot", "size": "regular"}],
                     total=4500) == "따뜻한 카페라떼 한 잔, 4,500원이에요. 이대로 주문할까요?"
-    assert nlg.text("done", "ko", number=27) == "주문번호는 27이에요. 감사합니다!"
-    assert nlg.text("done", "ko", number=12) == "주문번호는 12예요. 감사합니다!"
+    assert nlg.text("done", "ko", number=27) == "주문번호는 27번이에요. 감사합니다!"
+    assert nlg.text("done", "ko", number=12) == "주문번호는 12번이에요. 감사합니다!"
 
 
 def test_josa() -> None:

@@ -126,6 +126,11 @@
     const W = cv.width, H = cv.height;
     ctx.fillStyle = "#0b0806";
     ctx.fillRect(0, 0, W, H);
+    if (camImg.complete && camImg.naturalWidth) {
+      ctx.globalAlpha = 0.55;  // 청중 화면: 흐린 카메라 화면 위에 얼굴 박스 (실제 영상은 ?raw=1)
+      ctx.drawImage(camImg, 0, 0, W, H);
+      ctx.globalAlpha = 1;
+    }
     for (const f of faces) {
       const size = Math.max(12, f.h * H * 1.15);
       const x = f.cx * W - size * 0.4, y = f.cy * H - size / 2;
@@ -141,6 +146,22 @@
     }
   }
 
+  // 카메라 썸네일: 청중 화면은 기본으로 흐리게 (프로젝터에 손님 얼굴이 크게 나가지 않게), ?raw=1이면 원본
+  const camImg = new Image();
+  const camBlur = new URLSearchParams(location.search).get("raw") === "1" ? 0 : 1;
+  function pollCamera() {
+    fetch(`/camera.jpg?blur=${camBlur}&t=${Date.now()}`, { cache: "no-store" }).then((r) => {
+      if (r.status !== 200) throw new Error("no camera");
+      return r.blob();
+    }).then((blob) => {
+      const old = camImg.src;
+      camImg.onload = () => { draw(); if (old.startsWith("blob:")) URL.revokeObjectURL(old); };
+      camImg.src = URL.createObjectURL(blob);
+      setTimeout(pollCamera, 300);
+    }).catch(() => setTimeout(pollCamera, 2000));
+  }
+
   light("observe");
   connect();
+  pollCamera();
 })();

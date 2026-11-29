@@ -42,9 +42,18 @@ color:#ffd8a8;text-decoration:none;font-size:20px}main{max-width:420px;padding:1
 </main></body></html>"""
 
 
-def create_app(hub: Hub, bus: EventBus, ui_dir: Path) -> FastAPI:
+def create_app(hub: Hub, bus: EventBus, ui_dir: Path, camera: Any = None) -> FastAPI:
+    """camera: blur(bool) → 최신 카메라 썸네일 JPEG 바이트 또는 None (실제 로봇의 FacePerception)."""
     app = FastAPI(title="Reachy Café", docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/ui", UIFiles(directory=str(ui_dir)), name="ui")
+
+    @app.get("/camera.jpg")
+    async def camera_jpg(blur: int = 0) -> Response:
+        """얼굴 인식이 보는 카메라 썸네일 (얼굴 박스 포함). 보여 주기만 하고 저장하지 않는다. 없으면 204."""
+        jpeg = camera(bool(blur)) if camera is not None else None
+        if not jpeg:
+            return Response(status_code=204, headers={"Cache-Control": "no-store"})
+        return Response(content=jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> str:

@@ -135,6 +135,7 @@ class _Robot:
     def __init__(self) -> None:
         self.glances: list[str] = []
         self.gestures: list[str] = []
+        self.postures: list[str] = []
 
     async def glance(self, target: str, hold_s: float) -> None:
         self.glances.append(target)
@@ -143,7 +144,7 @@ class _Robot:
         self.gestures.append(name)
 
     def posture(self, name: str) -> None:
-        pass
+        self.postures.append(name)
 
     def is_speaking(self) -> bool:
         return False
@@ -171,6 +172,8 @@ def _manager(cfg):
     m._attention = "none"
     m._gaze_off_until = 0.0
     m._side = set()
+    m._thinking, m._thinking_token, m.thinking_max_s = False, None, 4.0
+    m._posture_target = "neutral"
     return m
 
 
@@ -188,15 +191,15 @@ def test_screen_glances_are_spaced_but_slot_glances_are_not(cfg) -> None:
     assert asyncio.run(run()) == ["screen", "slot"]
 
 
-def test_no_nod_for_speech_while_looking_away(cfg) -> None:
+def test_speech_onset_gets_a_listening_posture_not_a_nod(cfg) -> None:
     m = _manager(cfg)
     m.on_cues({"zone": "personal", "attention": "away"})
     m.on_user_speech_start()
-    assert m.robot.gestures == []
+    assert m.robot.gestures == [] and m.robot.postures == []   # 옆 사람에게 하는 말: 반응 없음
     m.on_cues({"zone": "personal", "attention": "robot"})
     m._gaze_off_until = 0.0
     m.on_user_speech_start()
-    assert m.robot.gestures == ["nod"]
+    assert m.robot.gestures == [] and m.robot.postures == ["listening"]  # 끄덕임은 알아들은 뒤에 (FSM)
 
 
 # ---- 7. 사이즈 대답이 "라떼"로 들림 (11/29 두 번째 시연) --------------------------------------
@@ -425,13 +428,13 @@ def test_quantity_with_a_name_changes_only_that_line(h: Harness) -> None:
     assert qty == {"americano": 1, "latte": 3}
 
 
-def test_checkout_while_asked_an_option_goes_to_the_cart(h: Harness) -> None:
+def test_checkout_while_asked_an_option_goes_straight_to_payment(h: Harness) -> None:
     h.human("ENGAGED")
     h.say("아이스 아메리카노 레귤러")
     h.say("라떼도 하나요")                             # 라떼 온도를 묻는 중
     assert h.state == "OPTIONS"
-    h.say("계산해 줘")                                 # 예전: 같은 질문을 반복
-    assert h.state == "CART" and [l.item_id for l in h.fsm.session.cart.lines] == ["americano"]
+    h.say("계산해 줘")                                 # 19:20: 같은 질문 반복, 20:26: 장바구니 확인을 한 번 더 거침
+    assert h.state == "PAY_WAIT_CARD" and [l.item_id for l in h.fsm.session.cart.lines] == ["americano"]
 
 
 def test_llm_change_qty_is_validated(menu: Menu) -> None:
@@ -443,3 +446,54 @@ def test_llm_change_qty_is_validated(menu: Menu) -> None:
     assert it is not None and (it.name, it.item, it.qty, it.qty_mode) == ("change_qty", None, 2, "remove")
     bad = llm.to_intent({"intent": "change_qty", "items": [], "temp": None, "size": None, "qty": None, "qty_mode": "set"}, "?")
     assert bad is not None and bad.name == "unknown"
+
+
+# ---- 10. 19:34 시연: 힐끗보기 뒤 머리 튐, 옵션별로 나누기 ---------------------------------------
+def _vision_stub():
+    from reachy_cafe.robot.vision import FacePerception
+
+    v = FacePerception.__new__(FacePerception)  # 카메라·MediaPipe 없이 방향 갱신 규칙만
+    v.ray_window_s, v.ray_max_motion = 0.35, math.radians(6.0)
+    v._pose_hist, v.rays_skipped = [], 0
+    return v
+
+
+def _yaw_pose(deg: float):
+    import numpy as np
+
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    m = np.eye(4)
+    m[:2, :2] = [[c, -s], [s, c]]
+    return m
+
+
+def test_no_customer_direction_from_frames_while_the_head_turns_fast() -> None:
+    v = _vision_stub()
+    assert not v._head_moving(_yaw_pose(0.0), now=10.0)
+    assert not v._head_moving(_yaw_pose(2.0), now=10.1)       # 천천히 따라감 (20°/s 미만)은 갱신
+    assert v._head_moving(_yaw_pose(25.0), now=10.2)          # 힐끗보기로 빠르게 돌아감 → 갱신 안 함
+    assert v._head_moving(_yaw_pose(10.0), now=10.4)          # 돌아오는 중
+    assert not v._head_moving(_yaw_pose(10.5), now=10.9)      # 멈춘 뒤 다시 갱신
+
+
+@pytest.mark.parametrize("text, want", [
+    ("라지 사이즈 2개 추가해줘", {("ice", "regular"): 3, ("ice", "large"): 2}),       # 실제 로그: 라지 2잔으로 바뀌었다
+    ("레귤러 3잔은 라지 2잔 이렇게죠", {("ice", "regular"): 3, ("ice", "large"): 2}),  # 실제 로그: 라지 3잔이 됐다
+    ("아이스 두 잔 따뜻한 거 한 잔", {("ice", "regular"): 2, ("hot", "regular"): 1}),
+])
+def test_split_one_drink_into_option_lines_in_the_cart(h: Harness, text: str, want: dict) -> None:
+    h.human("ENGAGED")
+    h.say("아이스 카페라떼 레귤러 세 잔")
+    assert [(l.qty, l.temp, l.size) for l in h.fsm.session.cart.lines] == [(3, "ice", "regular")]
+    h.say(text)
+    got = {(l.temp, l.size): l.qty for l in h.fsm.session.cart.lines}
+    assert h.state == "CART" and got == want and h.out.last_say().say == "confirm_cart"
+
+
+def test_split_while_asked_the_size(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("아이스 라떼 세 잔")
+    assert h.out.last_say().say == "ask_size"
+    h.say("레귤러 두 잔 라지 한 잔")
+    got = {(l.temp, l.size): l.qty for l in h.fsm.session.cart.lines}
+    assert h.state == "CART" and got == {("ice", "regular"): 2, ("ice", "large"): 1}

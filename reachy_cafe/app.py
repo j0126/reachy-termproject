@@ -127,6 +127,12 @@ class App:
         self.log.log("llm.starting", pid=self._llm_proc.pid, log=str(log_path))
         print(f"  LLM 서버 시작 중 (pid {self._llm_proc.pid}) — 준비되면 못 알아들은 말을 LLM이 다시 해석")
 
+    def camera_jpeg(self, blur: bool) -> bytes | None:
+        """얼굴 인식이 보는 카메라 썸네일 (오퍼레이터 원본, 청중 화면 블러). mock이면 None."""
+        vision = getattr(self.robot, "vision", None)
+        thumbs = getattr(vision, "thumbs", None) or {}
+        return thumbs.get("blur" if blur else "raw")
+
     async def _interpret(self, event: Event, request: dict[str, Any]) -> None:
         """LLM 보조 해석 뒤에 FSM으로 넘긴다. 실패·시간 초과·그사이 상태가 바뀌면 규칙 결과로."""
         assert self.llm is not None
@@ -160,7 +166,8 @@ class App:
         self.behavior.status(human=self.estimator.state)
         server_cfg = self.cfg["server"]
         port = int(server_cfg["port"])
-        server = uvicorn.Server(uvicorn.Config(create_app(self.hub, self.bus, UI_DIR), host=server_cfg["host"],
+        server = uvicorn.Server(uvicorn.Config(create_app(self.hub, self.bus, UI_DIR, camera=self.camera_jpeg),
+                                               host=server_cfg["host"],
                                                port=port, log_level="warning", access_log=False))
         ip = lan_ip()
         self.log.log("app.start", robot=self.robot_label, robot_host=self.cfg["robot"]["host"], port=port,
@@ -195,7 +202,11 @@ class App:
         while True:
             event = await self.bus.get()
             try:
-                if event.kind == "speech.utterance" and self.llm is not None and "intent" not in event.data:
+                conf = event.get("conf")
+                if (event.kind == "speech.utterance" and self.llm is not None and "intent" not in event.data
+                        and (conf is None or float(conf) >= self.llm.min_conf)):
+                    # 신뢰도가 아주 낮은 인식 결과는 LLM에 맡기지 않는다: "칼데이도."(0.38)를 장바구니 메뉴 주문으로
+                    # 지어냈다 (11/29 20:26). 규칙 결과(되묻기)로 처리한다
                     request = self.fsm.llm_request(str(event.get("text", "")))
                     if request is not None:  # LLM을 기다리는 동안에도 다른 이벤트(터치·얼굴)는 계속 처리한다
                         # 여러 메뉴 주문은 LLM이 2초쯤 걸린다: 들은 말과 '생각 중'을 상태 띠에 먼저 띄운다
@@ -237,6 +248,9 @@ class App:
                 self.estimator.note_input(now)
             if self.fsm.session is not None or self.robot.is_speaking():
                 self.behavior.on_user_speech_start()  # 바지인·백채널
+        elif kind == "speech.end":
+            if self._ordering():
+                self.behavior.on_user_speech_end()  # 인식·해석하는 동안 생각 자세
         elif kind == "speech.utterance":
             self.fsm.handle(event, now)  # FSM이 아무도 없을 때의 알아들을 수 없는 말은 버린다
             if self._ordering():  # 받아들여진 말(세션이 시작됐거나 진행 중)만 '있음'·자막으로
