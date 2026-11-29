@@ -449,6 +449,8 @@ class KioskSpeech:
                 self.bus.log_threadsafe("speech.ignored", reason="robot_speaking",
                                         speech_s=round(utt.speech_duration_s, 2))
                 return
+        # 손님 말이 끝남(끝점): 인식·해석하는 동안 로봇이 '생각 중' 자세를 보인다 (계획 4.x: 침묵을 덜 어색하게)
+        self.bus.publish_threadsafe("speech.end", why=why, speech_s=round(utt.speech_duration_s, 2))
         self._asr_queue.put((utt, self.lang, why))
 
     # ---- ASR (전용 스레드) -------------------------------------------------------

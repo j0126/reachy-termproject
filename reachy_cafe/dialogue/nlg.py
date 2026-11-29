@@ -50,6 +50,8 @@ FIXED: dict[str, dict[str, str]] = {
                    "en": "What would you like to change? Say it or edit it on the screen."},
     "add_more": {"ko": "더 주문하실 메뉴를 말씀해 주세요.", "en": "What else would you like?"},
     "cart_empty": {"ko": "장바구니가 비었어요. 메뉴를 골라 주세요.", "en": "Your cart is empty. Please choose a drink."},
+    "confirm_again": {"ko": "화면의 주문 그대로 결제할까요? 바꿀 게 있으면 말씀해 주세요.",
+                      "en": "Shall I go ahead with the order on the screen? Tell me if you'd like to change anything."},
     "cart_unchanged": {"ko": "네, 그렇게 담겨 있어요. 이대로 주문할까요?",
                        "en": "Yes, that's what I have. Shall I place the order?"},
     "pay_request": {"ko": "카드를 IC칩이 있는 쪽부터 화면 아래 투입구에 꽂아 주세요.",
@@ -323,7 +325,7 @@ class NLG:
     def _done(self, lang: str, number: int = 0) -> str:
         tail = _DONE_TAIL[lang][number % 3]  # 주문번호마다 마무리 멘트를 바꿔 기계적으로 들리지 않게
         if lang == "ko":
-            return f"주문번호는 {josa(str(number), '이에요/예요')}. {tail}"
+            return f"주문번호는 {number}번이에요. {tail}"  # "4예요"보다 "4번이에요"가 자연스럽다 (11/29 시연)
         return f"Your order number is {number}. {tail}"
 
     def _greet(self, lang: str, weather: str | None = None, daypart: str | None = None) -> str:

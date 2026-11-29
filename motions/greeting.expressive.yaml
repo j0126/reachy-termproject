@@ -26,7 +26,7 @@ principles:
 - principle: anticipation
   how: head 'notice' (pitch -6, z +4 mm) and antennas 'perk' before the bow
 - principle: staging
-  how: the bow holds 0.35 s at the bottom (pitch +22) so the greeting reads clearly; speech starts at 'bow'
+  how: the bow holds 0.35 s at the bottom (pitch +18) so the greeting reads clearly; speech starts at 'bow'
 - principle: follow_through_and_overlapping_action
   how: antennas 'fold' take 0.05 s longer than the head bow; the antennas settle after the wave
 - principle: secondary_action
@@ -46,7 +46,9 @@ tracks:
     duration_s: 0.55
     hold_s: 0.35
     easing: minjerk
-    pose: {x_mm: 4.0, y_mm: 0.0, z_mm: -6.0, roll_deg: 0.0, pitch_deg: 22.0, yaw_deg: 0.0}
+    # 11/29: pitch 22 -> 18, z -6 -> -4. On the real robot the bow sagged deeper than commanded and the
+    # head-body clearance (SDK MJCF collision meshes, tools/motion_replay.py) dropped to 1.8 mm.
+    pose: {x_mm: 4.0, y_mm: 0.0, z_mm: -4.0, roll_deg: 0.0, pitch_deg: 18.0, yaw_deg: 0.0}
   - label: rise
     duration_s: 0.55
     hold_s: 0.4

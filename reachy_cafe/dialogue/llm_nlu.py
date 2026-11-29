@@ -51,6 +51,7 @@ intent:
 - 잘못 적힌 예: "레게 러브"·"레고롱"·"레귤라" → 레귤러, "라쥐" → 라지, "아메리카로" → 아메리카노. 로봇이 사이즈를 물었는데
   메뉴 이름 하나만 들리면 메뉴 주문이 아니라 사이즈를 잘못 들은 것일 수 있으니 확신이 없으면 unknown
 - 추측이 지나치면 안 된다: 확신이 없으면 unknown, 키오스크와 관계없는 말이면 chatter
+- 뜻이 없는 짧은 말("칼데이도.", "루지애도.")은 메뉴 이름이 들어 있지 않으면 unknown. 장바구니에 있는 메뉴를 지어내 주문하지 않는다
 
 예:
 상황: 로봇이 메뉴를 고르라고 함 / 손님: "아메리카노 4잔 따뜻한거 작은거 라떼 시원한거 작은거 3잔"
@@ -108,6 +109,7 @@ class LLMInterpreter:
         self.timeout_s = float(cfg.get("timeout_s", 4.0))
         self.max_tokens = int(cfg.get("max_tokens", 256))
         self.retry_s = float(cfg.get("retry_s", 15.0))  # 서버가 안 되면 이 시간 동안은 묻지 않고 규칙만
+        self.min_conf = float(cfg.get("min_conf", 0.5))  # 음성 인식 신뢰도가 이보다 낮으면 묻지 않는다 (지어내기 방지)
         self._down_until = 0.0
         self.last: dict[str, Any] = {}  # 마지막 호출 기록 (로그용: ms, raw, error)
 

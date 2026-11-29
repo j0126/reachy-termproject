@@ -53,6 +53,7 @@ invite_cooldown_s = 12.0  # 멀리 있는 사람을 다시 부르기까지 간�
 seek_help_s = 3.0         # 로봇이 말을 끝낸 뒤 대답 없이 로봇을 이만큼 쳐다보면 도움 요청으로 본다
 follow_glance_cooldown_s = 6.0
 glance_cooldown_s = 5.0   # 화면 힐끗보기 사이 최소 간격 (터치·단계 변경·따라 보기 공통, 카드 슬롯 안내는 예외)
+thinking_max_s = 4.0      # 손님 말이 끝나고 '생각 중' 자세를 유지하는 최대 시간 (대답이 오면 바로 거둠, LLM 해석 약 2 s)
 chip_settle_s = 1.5       # 추천 화면에서 취향 칩을 누른 뒤 이만큼 손이 멈추면 바뀐 추천을 한 번 말한다
 
 [vision]
@@ -70,6 +71,11 @@ screen_pitch_sign = 1.0   # 고개를 숙일 때 pitch 부호 (2단계에서 보
 screen_pitch_down_deg = 15.0
 fps = 15.0                # 실제 카메라 얼굴 인식 처리 속도 (카메라는 30 fps)
 num_faces = 3             # AMBIGUOUS(여러 명) 판정을 위해 3명까지
+ray_still_window_s = 0.35 # 이 시간 안에 머리가 ray_max_motion_deg보다 많이 돌았으면 손님 방향을 갱신하지 않는다
+ray_max_motion_deg = 6.0  # (영상은 늦게 오고 머리 자세는 지금 값이라 움직이는 중엔 방향이 틀림 → 힐끗보기 뒤 머리가 튐)
+thumbnail = true          # 카메라 썸네일 /camera.jpg (오퍼레이터: 원본, 청중 화면: 흐리게). 보여 주기만 하고 저장하지 않음
+thumbnail_width = 240
+thumbnail_fps = 5.0
 
 [speech]
 asr = "whisper"           # whisper | remote | text  (text = 오퍼레이터 패널에서 발화를 텍스트로 주입)
@@ -146,6 +152,7 @@ base_url = "http://127.0.0.1:8091/v1"   # 8080은 이 PC의 다른 프로그램�
 model = "gemma-4-E4B-it-Q4_0"           # = [llm_server] alias
 timeout_s = 4.0           # 이 안에 답이 없으면 규칙 결과로 (11/29 실측: 옵션 대답 0.45–0.55 s, 메뉴 2–3개 주문 1.8–2.1 s)
 retry_s = 15.0            # 서버가 꺼져 있으면 이 시간 동안은 묻지 않는다
+min_conf = 0.5            # 음성 인식 신뢰도가 이보다 낮은 말은 LLM에 맡기지 않는다 ("칼데이도." 0.38을 주문으로 지어냄)
 
 [llm_server]              # HW3 A0와 같은 llama.cpp + Gemma 4 E4B Q4_0 (Whisper large-v3-turbo와 함께 8 GB GPU)
 exe = "%LOCALAPPDATA%/Programs/llama.cpp/b11680-cuda13.4/llama-server.exe"  # CUDA 13.4 빌드 (RTX 50 시리즈)

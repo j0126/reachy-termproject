@@ -36,12 +36,14 @@ log = logging.getLogger(__name__)
 # 자세: (머리 오프셋, 안테나 오프셋[right, left] rad). 안테나 +right / -left = 세우기 (HW4 antennas_droop의 반대)
 POSTURES: dict[str, tuple[Pose6, tuple[float, float]]] = {
     "neutral": (Pose6(), (0.0, 0.0)),
-    "listening": (Pose6.from_deg_mm(roll_deg=6.0, pitch_deg=-3.0), (0.20, -0.20)),
-    "thinking": (Pose6.from_deg_mm(roll_deg=-4.0, pitch_deg=-8.0, yaw_deg=8.0), (0.30, -0.05)),
+    # 안테나를 더 분명하게 (11/29 분석): 듣기 = 둘 다 앞으로 세움, 생각 = 한쪽만 세운 비대칭
+    "listening": (Pose6.from_deg_mm(roll_deg=6.0, pitch_deg=-3.0), (0.30, -0.30)),
+    "thinking": (Pose6.from_deg_mm(roll_deg=-4.0, pitch_deg=-8.0, yaw_deg=8.0), (0.45, -0.05)),
     "perk_up": (Pose6.from_deg_mm(pitch_deg=-4.0, z_mm=5.0), (0.35, -0.35)),
     "tilt": (Pose6.from_deg_mm(roll_deg=12.0), (0.10, -0.10)),
 }
-GESTURES = {"nod": 0.5, "antenna_wiggle": 0.9}  # 길이 (s)
+# 길이 (s). approve = 메뉴를 고르면 '좋아요' (작은 끄덕임 + 안테나를 잠깐 세움)
+GESTURES = {"nod": 0.5, "antenna_wiggle": 0.9, "approve": 0.8}
 
 # 시선 레이어가 보내는 최종 자세의 범위. HW4 safety/policy.py(roll·pitch 40°, 상대 yaw 60°, x -15..25 mm,
 # y ±40 mm, z -40..24 mm, 안테나 3.05 rad)보다 안쪽으로 잡았다. 감정 모션은 HW4 checker가 따로 검사한다.
@@ -550,6 +552,10 @@ class MotionPlayer(MotionService):
                 elif name == "antenna_wiggle":
                     w = 0.35 * math.sin(2 * math.pi * 2.0 * dt / length)
                     g_ant = (w, w)
+                elif name == "approve":
+                    s = math.sin(math.pi * dt / length)
+                    g_head = Pose6.from_deg_mm(pitch_deg=6.0 * s)
+                    g_ant = (0.4 * s, -0.4 * s)  # 둘 다 세웠다가 돌아옴 (+right / -left = 세우기)
         head = Pose6(x=offset.x + g_head.x, y=offset.y + g_head.y, z=offset.z + g_head.z,
                      roll=offset.roll + g_head.roll,
                      pitch=min(pitch + offset.pitch + g_head.pitch, self.pitch_down_max),
