@@ -112,12 +112,15 @@ YES_EN = ["yes", "yeah", "yep", "sure", "ok", "okay", "correct", "right", "sound
 # "그거 주세요·이걸로 할게요"(가리키는 말)는 예로 본다: 추천·설명·품절 대안처럼 가리킬 메뉴가 있을 때 FSM이 그 메뉴로 받는다
 YES_KO = ["맞아", "좋아", "그래", "그럴게", "부탁", "그걸로", "그거로", "이걸로", "이거로", "저걸로", "그거요", "이거요",
           "저거요", "그거주", "이거주", "저거주", "그걸주", "이걸주", "그거할", "이거할", "저거할", "그거마실", "그거먹",
-          "이어서", "계속"]
+          "이어서", "계속",
+          # 11/29 21:49 시연 뒤: 못 알아듣던 긍정 대답과 추천 메뉴 담기 ("그럼 이거 추가해줘"가 무시됐다)
+          "좋습", "좋네", "좋지", "좋다", "오케이", "당연", "물론", "그럼요", "그러자", "그러죠", "그렇게해", "그렇게할",
+          "이거추가", "그거추가", "이걸추가", "그걸추가", "이거담", "그거담", "이걸담", "그걸담", "이거넣", "그거넣"]
 NO_EN = ["no", "nope", "nah", "not really", "no thanks", "no thank you"]
 NO_KO = ["아니", "아뇨", "싫어", "됐어", "괜찮아", "괜찮습니다"]
 # 예 단어가 들어 있어도 부정인 말: "That's not correct", "안 맞아요"
 NEGATED = ["not right", "not correct", "not okay", "not ok", "isn't right", "is not right", "wrong", "incorrect",
-           "안맞", "틀렸", "틀려", "아닌데"]
+           "안맞", "틀렸", "틀려", "아닌데", "안좋", "별로", "좋지않", "안해", "안할"]
 # 대답을 못 정한 말: 예/아니오로 보지 않는다 ("um I'm not sure")
 UNSURE = ["not sure", "i don't know", "i do not know", "let me think", "글쎄"]
 # 말 앞에 붙는 군말: 예/아니오를 볼 때 건너뛴다 ("아 네", "음 아니요")
@@ -207,7 +210,11 @@ _EN_QTY = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 _KO_QTY_RE = re.compile(r"(다섯|하나|한|두|둘|세|셋|네|넷|[1-9])(?:잔|개|컵)")
 _KO_QTY_ALONE_RE = re.compile(r"(하나|둘|셋|넷)")
 _EN_QTY_RE = re.compile(r"\b(one|two|three|four|five|[1-9])\b")
-_YES_TOKEN_RE = re.compile(r"(네|예|응|넵|넹|옙)+요?")
+_YES_TOKEN_RE = re.compile(r"(네|예|응|넵|넹|옙|콜|오케이|ㅇㅋ|ㅇㅇ)+요?")
+# "해줘"만 말한 대답 (앞에 "그럼·그렇게·네·그래·이걸로" 정도): "추천해 드릴까요?"에 "해줘", "이걸로 해 주세요".
+# 다른 동작("추천해줘"·"취소해줘"·"포장해줘")은 앞 규칙에서 먼저 잡힌다
+_DO_IT_RE = re.compile(r"(?:그럼|그렇게|네|응|그래|좋아요?|그걸로|이걸로|그거로|이거로|빨리|어서)*"
+                       r"해(?:줘|줘요|주세요|주라|줄래|줄래요|주실래요)")
 _YES_FIRST_EN = {"yes", "yeah", "yep", "yup", "sure", "ok", "okay"}
 _NO_FIRST = re.compile(r"(no|nope|nah|아니.*|아뇨.*|아닙니다)")
 # 두 글자 이하 한글 별칭("아아"·"아메"·"라떼")은 공백을 넘어 찾지 않는다: "아, 아이스로요"·"아 아니요"·"아 메뉴"가
@@ -545,7 +552,7 @@ class NLU:
             return "deny"
         if _has(norm, comp, UNSURE):
             return "unsure"
-        if _has(norm, comp, YES_EN) or _has(norm, comp, YES_KO):
+        if _has(norm, comp, YES_EN) or _has(norm, comp, YES_KO) or _DO_IT_RE.fullmatch(comp):
             return "confirm"
         if _has(norm, comp, NO_EN) or _has(norm, comp, NO_KO):
             return "deny"

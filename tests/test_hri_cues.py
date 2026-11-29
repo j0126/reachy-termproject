@@ -43,7 +43,9 @@ def test_listening_posture_comes_after_the_question_not_while_speaking(cfg: dict
 def test_thinking_posture_from_speech_end_until_the_reply(cfg: dict[str, Any], menu: Menu) -> None:
     async def run() -> list[Any]:
         behavior, _robot, _hub, records = make(cfg, menu)
+        behavior.thinking_delay_s = 0.05
         behavior.on_user_speech_end()
+        await asyncio.sleep(0.1)                                         # 대답이 늦다: 생각 자세
         thinking = _records(records, "robot.posture", "posture")[-1]
         behavior.perform(Act("reply", say="ask_temp", listen="open"))   # 대답이 나오면 거둔다
         await asyncio.sleep(0.05)
@@ -53,12 +55,26 @@ def test_thinking_posture_from_speech_end_until_the_reply(cfg: dict[str, Any], m
     assert thinking == "thinking" and after == "neutral" and still is False
 
 
+def test_quick_reply_skips_the_thinking_posture(cfg: dict[str, Any], menu: Menu) -> None:
+    """11/29 21:49: 대답이 0.35 s 만에 와서 생각 자세(옆으로 8°)가 바로 거둬지며 고개가 좌우로 움찔했다."""
+    async def run() -> list[Any]:
+        behavior, _robot, _hub, records = make(cfg, menu)
+        behavior.on_user_speech_end()
+        await asyncio.sleep(0.3)                                         # 규칙 해석: 음성 인식 뒤 바로 대답
+        behavior.perform(Act("reply", say="ask_temp", listen="open"))
+        await asyncio.sleep(behavior.thinking_delay_s + 0.1)
+        return _records(records, "robot.posture", "posture")
+
+    assert "thinking" not in asyncio.run(run())
+
+
 def test_thinking_posture_reverts_when_no_reply_comes(cfg: dict[str, Any], menu: Menu) -> None:
     async def run() -> list[Any]:
         behavior, _robot, _hub, records = make(cfg, menu)
-        behavior.thinking_max_s = 0.1
+        behavior.thinking_delay_s = 0.05
+        behavior.thinking_max_s = 0.15
         behavior.on_user_speech_end()                                  # 잡담으로 무시된 말 등
-        await asyncio.sleep(0.2)
+        await asyncio.sleep(0.3)
         return _records(records, "robot.posture", "posture")
 
     assert asyncio.run(run())[-2:] == ["thinking", "neutral"]
@@ -151,6 +167,7 @@ def test_speaking_posture_is_neutral_then_listening_after_the_question(cfg: dict
         behavior, _robot, _hub, records = make(cfg, menu)
         behavior.perform(Act("offer", say="offer_help", posture="tilt", listen="yesno"))   # 갸웃하며 묻는다
         await asyncio.sleep(6.0 * SCALE + 0.3)
+        behavior.thinking_delay_s = 0.0
         behavior.on_user_speech_end()
         behavior.perform(Act("cart", say="confirm_cart", slots={"lines": [], "total": 0}, listen="yesno"))
         await asyncio.sleep(0.05)

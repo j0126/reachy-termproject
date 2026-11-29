@@ -65,7 +65,7 @@ class FakeBus:
 def make(primary=None):
     bus, lm, rays = FakeBus(), FakeLandmarker(), []
     perception = FacePerception(CFG, mini=None, bus=bus, model_path=None, camera_model=lambda: MODEL,
-                                on_user_ray=rays.append, primary_id=primary, landmarker=lm)
+                                on_user_ray=lambda ray, cam=None: rays.append(ray), primary_id=primary, landmarker=lm)
     perception._mp_image = staticmethod(lambda rgb: rgb)  # mediapipe.Image 없이
     return bus, lm, rays, perception
 

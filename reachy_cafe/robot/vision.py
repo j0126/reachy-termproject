@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 
 from ..perception.human_state import Face
-from .connection import pixel_ray_world
+from .connection import pixel_normalized, pixel_ray_world
 
 log = logging.getLogger(__name__)
 
@@ -112,7 +112,7 @@ class FaceTracker:
 class FacePerception:
     def __init__(self, cfg: dict[str, Any], mini: Any, bus: Any, model_path: str | None,
                  camera_model: Callable[[], dict[str, Any] | None] | None = None,
-                 on_user_ray: Callable[[np.ndarray | None], None] | None = None,
+                 on_user_ray: Callable[[np.ndarray | None, tuple[float, float] | None], None] | None = None,
                  primary_id: Callable[[], int | None] | None = None, landmarker: Any = None):
         vision = cfg["vision"]
         self.mini = mini
@@ -132,7 +132,7 @@ class FacePerception:
         # 머리가 빨리 도는 동안은 손님 방향을 갱신하지 않는다. 영상은 WebRTC로 늦게 오는데 머리 자세는 지금 값이라,
         # 움직이는 중에는 둘이 어긋나 방향이 틀린다 → 머리가 틀린 쪽으로 튀었다 돌아옴 (11/29 모션 기록: 힐끗보기 뒤
         # 2–3 s 동안 −3.9 → −19.5 → −7.6°, 한 번은 −39.7°까지). 천천히 따라가는 정도는 그대로 갱신한다
-        self.ray_window_s = float(vision.get("ray_still_window_s", 0.35))
+        self.ray_window_s = float(vision.get("ray_still_window_s", 1.2))
         self.ray_max_motion = math.radians(float(vision.get("ray_max_motion_deg", 6.0)))
         self._pose_hist: list[tuple[float, np.ndarray]] = []
         self.rays_skipped = 0
@@ -274,7 +274,9 @@ class FacePerception:
         cal_w, cal_h = model.get("resolution", (width, height))
         u = (x0 + x1) / 2.0 * cal_w  # K는 캘리브레이션 해상도 기준 → 정규화 좌표에서 바로 그 해상도로
         v = (y0 + EYE_LEVEL * (y1 - y0)) * cal_h
-        self.on_user_ray(pixel_ray_world(u, v, model, head_pose))
+        x_n, y_n = pixel_normalized(u, v, model)
+        # 카메라 안의 위치도 같이 넘긴다: 얼굴이 가운데 근처면 시선 레이어가 고개를 다시 겨누지 않는다 (motion.py _hold_user)
+        self.on_user_ray(pixel_ray_world(u, v, model, head_pose), (math.atan(x_n), math.atan(y_n)))
 
     def _primary_index(self, faces: list[Face]) -> int | None:
         """주 손님 얼굴의 번호 (추정기가 고정한 id, 없으면 가장 큰 얼굴)."""

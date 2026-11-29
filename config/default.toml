@@ -53,6 +53,7 @@ invite_cooldown_s = 12.0  # 멀리 있는 사람을 다시 부르기까지 간�
 seek_help_s = 3.0         # 로봇이 말을 끝낸 뒤 대답 없이 로봇을 이만큼 쳐다보면 도움 요청으로 본다
 follow_glance_cooldown_s = 6.0
 glance_cooldown_s = 5.0   # 화면 힐끗보기 사이 최소 간격 (터치·단계 변경·따라 보기 공통, 카드 슬롯 안내는 예외)
+thinking_delay_s = 0.7    # 대답이 이보다 늦을 때만 '생각' 자세 (빠른 대답마다 고개가 좌우로 움찔했다, 11/29 21:49)
 thinking_max_s = 4.0      # 손님 말이 끝나고 '생각 중' 자세를 유지하는 최대 시간 (대답이 오면 바로 거둠, LLM 해석 약 2 s)
 chip_settle_s = 1.5       # 추천 화면에서 취향 칩을 누른 뒤 이만큼 손이 멈추면 바뀐 추천을 한 번 말한다
 
@@ -71,7 +72,9 @@ screen_pitch_sign = 1.0   # 고개를 숙일 때 pitch 부호 (2단계에서 보
 screen_pitch_down_deg = 15.0
 fps = 15.0                # 실제 카메라 얼굴 인식 처리 속도 (카메라는 30 fps)
 num_faces = 3             # AMBIGUOUS(여러 명) 판정을 위해 3명까지
-ray_still_window_s = 0.35 # 이 시간 안에 머리가 ray_max_motion_deg보다 많이 돌았으면 손님 방향을 갱신하지 않는다
+ray_still_window_s = 1.2  # 이 시간 안에 머리가 ray_max_motion_deg보다 많이 돌았으면 손님 방향을 갱신하지 않는다
+                          # 11/29 21:49 기록: 힐끗보기에서 돌아온 뒤 손님 방향 추정이 15-35° 튀었고, 거꾸로 계산하면 영상이 머리 자세보다
+                          # 약 1 s 늦었다 (세 번 모두). 0.35 s로는 모자라 돌아온 직후 옛 프레임으로 다시 겨누며 고개가 좌우로 움찔했다
 ray_max_motion_deg = 6.0  # (영상은 늦게 오고 머리 자세는 지금 값이라 움직이는 중엔 방향이 틀림 → 힐끗보기 뒤 머리가 튐)
 thumbnail = true          # 카메라 썸네일 /camera.jpg (오퍼레이터: 원본, 청중 화면: 흐리게). 보여 주기만 하고 저장하지 않음
 thumbnail_width = 240
@@ -92,7 +95,8 @@ hw3_configs = ["config/local_e4b_supertonic.toml", "config/tts_threads2.toml"]
 asr_model = ""            # 비우면 HW3 설정 (large-v3-turbo). GPU 없는 노트북은 "small"
 asr_device = ""           # 비우면 HW3 설정 (cuda). GPU 없는 노트북은 "cpu"
 asr_compute_type = ""     # 비우면 HW3 설정 (float16). CPU는 "int8"
-min_utterance_s = 0.25    # 이보다 짧은 발화는 ASR에 보내지 않음 (잡음)
+min_utterance_s = 0.15    # 이보다 짧은 발화는 ASR에 보내지 않음 (잡음). 0.25면 "그래·좋아·네"가 버려졌다 (11/29 21:49)
+vad_min_speech_ms = 150   # VAD가 말로 인정하는 최소 길이 (HW3 기본 250 ms, 위와 같은 이유)
 max_no_speech_prob = 0.7  # Whisper가 말이 아니라고 보는 정도가 이보다 크면 버림
 end_overlap_s = 1.0       # 로봇 말이 끝나기 이 시간 안에 시작한 대답은 바지인이 아니어도 받아들임 (HW3 A1)
 tts_cache_dir = "assets/tts_cache"
@@ -116,6 +120,12 @@ gaze_body_deadband_deg = 10.0  # 이보다 작은 시선 yaw는 머리만 (손�
 gaze_pitch_down_max_deg = 18.0  # 자세·끄덕임까지 더한 최종 숙임 상한 (숙일수록 턱이 몸통에 가까워짐)
 gaze_user_deadband_deg = 2.5    # 손님 얼굴 방향이 이보다 적게 바뀌면 머리를 움직이지 않는다 (검출 흔들림 → 머리·안테나 떨림)
 gaze_glance_fraction = 0.6      # 화면 힐끗보기: 손님 쪽에서 화면 쪽으로 이 비율만큼만 (끝까지 보면 얼굴이 카메라 밖으로)
+slot_glance_fraction = 0.7      # 카드 슬롯 안내도 이 비율만큼만 (끝까지 휙 돌면 '포스기를 쳐다보는' 것처럼 어색, 11/29 21:11)
+gaze_user_hold_deg = 6.0        # 얼굴이 카메라 가운데에서 이 안이면 고개를 다시 겨누지 않는다 (좌우로 살살 흔들림 방지, 11/29 21:11)
+gaze_posture_settle_s = 1.0     # 자세·제스처를 바꾼 뒤 이 시간은 손님이 크게 움직였을 때만 다시 겨눈다
+gaze_user_refind_deg = 12.0     # 그때 '크게': 얼굴이 카메라 가운데에서 이만큼 벗어남
+gaze_lost_hold_s = 2.0          # 손님 얼굴을 놓치면 이 시간 동안은 그 자리를 본다
+gaze_lost_return_s = 2.5        # 그 뒤 이 시간에 걸쳐 정면으로 천천히 돌아온다 (빈 곳을 계속 보지 않게, 11/29 21:11)
 glance_min_hold_s = 1.0         # 힐끗보기 최소 유지 시간 (명령→움직임 지연 약 450 ms: 짧으면 까딱하고 끝남)
 # 위 세 값과 관절 여유 18°의 근거 (11/29, SDK MJCF 충돌 형상으로 머리-몸통 최소 간격 측정):
 #   예전(머리만 돌림, 여유 14°) 화면·슬롯·손님 쪽 시선 200가지 중 최악 -0.6 mm(겹침) / HW4 모션을 정면에서 시작하면 3.8 mm 이상

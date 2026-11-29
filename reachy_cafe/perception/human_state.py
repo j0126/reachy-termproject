@@ -216,7 +216,9 @@ class HumanStateEstimator:
             engaged = True  # 다중 모달 존재 융합: 최근에 터치·발화·카드가 있으면 있는 것
 
         if engaged:
-            if awaiting_since is not None:
+            # 지금 얼굴이 안 보이면 재촉하지 않는다: 잠깐 고개를 돌려도 ENGAGED는 유지하지만(히스테리시스), 그 순간에 "결제할까요?"를
+            # 묻으면 막 자리를 뜨는 사람에게 말하게 된다 (11/29 21:11: 얼굴이 사라지고 0.1 s 뒤 confirm_again)
+            if awaiting_since is not None and primary is not None:
                 idle = now - max(self.last_input_t, awaiting_since)
                 if self.use_attention and primary is not None:
                     if self.attention == "away":
