@@ -59,6 +59,7 @@ def test_s3_sold_out_pause_resume_and_second_person(h: Harness) -> None:
     h.human("ABSENT")                                   # F1: 손님이 떠남
     h.advance(2.1)
     assert h.overlay == "PAUSED" and h.out.last_say().say == "pause"
+    h.advance(6.0)                                      # 대본: 약 14 s 자리 비움 (잠깐 놓친 얼굴과 구분)
     h.human("ENGAGED")
     assert h.out.last_say().say == "resume_prompt"
     h.say("네")
@@ -66,8 +67,9 @@ def test_s3_sold_out_pause_resume_and_second_person(h: Harness) -> None:
     assert h.out.acts[-1].motion is None                # 다시 들어올 때는 Failure를 반복하지 않음
 
     h.human("AMBIGUOUS")                                # F2: 두 번째 사람
-    busy = h.out.last_say()
+    busy, again = [a for a in h.out.acts if a.say][-2:]
     assert busy.say == "busy_with_other" and busy.interrupts() is False
+    assert again.say == "sold_out_reprompt" and again.interrupts() is False  # 안내 뒤 하던 질문으로
 
     h.say("바닐라 라떼로 할게요")
     assert h.state == "OPTIONS" and h.out.last_say().motion == "success"
@@ -81,6 +83,7 @@ def test_s3_live_script_with_the_staff_scene(h: Harness) -> None:
     h.human("ABSENT")
     h.advance(2.1)
     assert h.overlay == "PAUSED"
+    h.advance(6.0)                                       # 대본: 약 14 s 자리 비움
     h.human("ENGAGED")
     h.say("네")
     assert h.state == "SOLD_OUT" and h.overlay == "NONE"
@@ -470,7 +473,7 @@ def test_resume_answer_continues_without_a_repair(h: Harness) -> None:
     h.human("ENGAGED")
     h.say("아인슈페너 주세요")
     h.human("ABSENT")
-    h.advance(2.5)
+    h.advance(8.0)                                       # 잠깐 놓친 얼굴(quick_resume_s)보다 오래 자리를 비움
     h.human("PRESENT")
     h.say("이어서 할게요")                                 # 예전: 이어 가자마자 "다시 말씀해 주시겠어요?"
     assert h.overlay == "NONE" and h.state == "SOLD_OUT"

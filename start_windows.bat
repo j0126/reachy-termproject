@@ -33,6 +33,7 @@ echo   5) 키오스크 실행 (실제 로봇)
 echo   6) 키오스크 실행 (로봇 없이 mock)
 echo   7) MuJoCo 시뮬 점검
 echo   8) 테스트
+echo   9) LLM 서버만 따로 실행 (키오스크는 자동으로 띄움)
 set "N="
 set /p N=번호:
 set "ARGS="
@@ -44,6 +45,7 @@ if "%N%"=="5" call :dispatch kiosk
 if "%N%"=="6" call :dispatch mock
 if "%N%"=="7" call :dispatch sim
 if "%N%"=="8" call :dispatch test
+if "%N%"=="9" call :dispatch llm
 echo.
 pause
 exit /b 0
@@ -58,7 +60,8 @@ if /i "%~1"=="mock" (call :py -m reachy_cafe --config config/dev_laptop.toml %AR
 if /i "%~1"=="sim" (call :py tools\sim_check.py %ARGS% & exit /b)
 if /i "%~1"=="test" (call :py -m pytest -q %ARGS% & exit /b)
 if /i "%~1"=="bundle" (call :py tools\make_bundle.py %ARGS% & exit /b)
-echo [reachy-cafe] 모르는 명령: %~1 (setup preflight spike calibrate kiosk mock sim test)
+if /i "%~1"=="llm" (call :py -m reachy_cafe.llm_server %ARGS% & exit /b)
+echo [reachy-cafe] 모르는 명령: %~1 (setup preflight spike calibrate kiosk mock sim test llm)
 exit /b 2
 
 :kiosk

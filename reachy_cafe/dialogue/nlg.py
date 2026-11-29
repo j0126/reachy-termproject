@@ -50,10 +50,12 @@ FIXED: dict[str, dict[str, str]] = {
                    "en": "What would you like to change? Say it or edit it on the screen."},
     "add_more": {"ko": "더 주문하실 메뉴를 말씀해 주세요.", "en": "What else would you like?"},
     "cart_empty": {"ko": "장바구니가 비었어요. 메뉴를 골라 주세요.", "en": "Your cart is empty. Please choose a drink."},
-    "pay_request": {"ko": "카드를 화면 아래 투입구에 넣어 주세요.",
-                    "en": "Please insert your card into the slot below the screen."},
-    "pay_repeat": {"ko": "카드를 아래 투입구에 넣어 주세요. 화면의 결제 버튼을 눌러도 돼요.",
-                   "en": "Please insert your card below, or tap the pay button on the screen."},
+    "cart_unchanged": {"ko": "네, 그렇게 담겨 있어요. 이대로 주문할까요?",
+                       "en": "Yes, that's what I have. Shall I place the order?"},
+    "pay_request": {"ko": "카드를 IC칩이 있는 쪽부터 화면 아래 투입구에 꽂아 주세요.",
+                    "en": "Please insert your card, chip end first, into the slot below the screen."},
+    "pay_repeat": {"ko": "IC칩이 있는 쪽부터 아래 투입구에 꽂아 주세요. 화면의 결제 버튼을 눌러도 돼요.",
+                   "en": "Please insert your card chip end first below, or tap the pay button on the screen."},
     "processing": {"ko": "결제 중이에요. 잠시만 기다려 주세요.", "en": "Processing your payment. One moment, please."},
     "remove_card": {"ko": "결제가 끝났어요. 카드를 빼 주세요.", "en": "Payment complete. Please take your card."},
     "forgot_card": {"ko": "카드를 잊지 마세요!", "en": "Don't forget your card!"},
@@ -198,6 +200,7 @@ class NLG:
                                                     if lang == "ko" else f"And the {self.name(item, lang)}: hot or iced?"),
             "ask_size_item": lambda lang, item="": (f"{self.name(item, lang)} 사이즈는 레귤러와 라지 중 어떤 걸로 드릴까요?"
                                                     if lang == "ko" else f"And the {self.name(item, lang)}: regular or large?"),
+            "sold_out_skip": self._sold_out_skip,
         }
 
     def text(self, key: str, lang: str = "ko", **slots: Any) -> str:
@@ -257,6 +260,13 @@ class NLG:
         if lang == "ko":
             return f"{'그럼 ' if again else ''}{josa(name, '은/는')} 어떠세요? {why} 메뉴예요."
         return f"{'Then how' if again else 'How'} about {name}? It's {why}."
+
+    def _sold_out_skip(self, lang: str, items: list[str] | None = None) -> str:
+        """여러 메뉴를 한 번에 주문했는데 일부가 품절: 그 메뉴는 빼고 나머지를 이어서 받는다."""
+        names = [self.name(i, lang) for i in (items or [])]
+        if lang == "ko":
+            return f"죄송해요, {josa(', '.join(names), '은/는')} 오늘 품절이라 빼고 주문할게요."
+        return f"Sorry, {' and '.join(names)} {'is' if len(names) == 1 else 'are'} sold out today, so I'll leave it out."
 
     def _sold_out(self, lang: str, item: str = "", alts: list[str] | None = None) -> str:
         name = self.name(item, lang)

@@ -113,6 +113,7 @@ class RealRobot:
         self._handles: dict[int, RealMotionHandle] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._fallback = MockRobot(bus.log)  # 음성 채널이 없을 때 말하는 시간 흉내
+        self.recorder: Any = None  # 명령·실제 자세 기록 (config [logging] record_motion)
 
     # ---- 시작·종료 (블로킹: asyncio.to_thread로 부른다) ----------------------------------
     def start(self, loop: asyncio.AbstractEventLoop, menu: Any = None,
@@ -122,6 +123,7 @@ class RealRobot:
         t0 = time.perf_counter()
         self.link.open()  # 실패하면 예외 → App이 mock으로 전환
         self.health["connection"] = "ok"
+        self._start_recorder()  # 깨우기(wake_up) 동작부터 실제 자세를 기록한다
         prepare = self.link.prepare_motion()
         if self.cfg["robot"].get("wake_up", True):
             try:
@@ -142,6 +144,19 @@ class RealRobot:
         log.warning("%s failed: %s", part, message)
         self.bus.log_threadsafe("error", where=f"robot.{part}", error=message)
 
+    def _start_recorder(self) -> None:
+        if self.log_dir is None or not self.cfg.get("logging", {}).get("record_motion", False):
+            return
+        try:
+            from .motion_record import MotionRecorder
+
+            self.recorder = MotionRecorder(self.log_dir, t0=self.bus.log.t0)
+            self.recorder.attach(self.link.mini.client)
+            self.bus.log_threadsafe("motion_record.start", folder=str(self.log_dir))
+        except Exception as exc:  # noqa: BLE001 - 기록이 안 돼도 키오스크는 돈다
+            self.recorder = None
+            self._note("motion_record", exc)
+
     def _start_motion(self) -> None:
         try:
             from reachy_motion.library.registry import motions_dir
@@ -151,6 +166,7 @@ class RealRobot:
 
             backend = SharedMiniBackend(self.link.mini)
             backend.connect()
+            backend.recorder = self.recorder
             mcfg = self.cfg.get("motion", {})
             sound = self._play_sound if mcfg.get("sound", True) else None
             self.player = MotionPlayer(backend, library=cafe_library(), motion_cfg=mcfg,
@@ -264,6 +280,11 @@ class RealRobot:
             except Exception as exc:  # noqa: BLE001
                 log.warning("goto_sleep failed: %s", exc)
         self.link.close()
+        if self.recorder is not None:
+            counts = dict(self.recorder.counts)
+            self.recorder.close()
+            self.recorder = None
+            log.info("motion record closed: %s", counts)
 
     # ---- 모션 이벤트 (모션 스레드 → 이벤트 루프) ------------------------------------------
     def _on_motion_event(self, event: dict[str, Any]) -> None:

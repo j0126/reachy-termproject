@@ -44,6 +44,11 @@ class EventLog:
             self.path = folder / "events.jsonl"
             self._fh = self.path.open("a", encoding="utf-8")
 
+    @property
+    def t0(self) -> float:
+        """기록 시각의 기준 (time.monotonic). 모션 기록(motion_record.py)도 같은 기준을 쓴다."""
+        return self._t0
+
     def add_listener(self, fn: Callable[[dict[str, Any]], None]) -> None:
         self._listeners.append(fn)
 

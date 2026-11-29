@@ -133,6 +133,7 @@ class SharedMiniBackend:
         self._clock = RealClock()
         self._stamps: Any = None
         self.push_timeout_s = push_timeout_s
+        self.recorder: Any = None  # MotionRecorder: 보낸 명령을 기록 (logs/<세션>/motion_cmd.csv)
 
     def connect(self) -> None:
         # SdkBackend와 같은 방식: daemon 상태 push가 도착한 시각을 기록 (present()의 t_ns)
@@ -147,12 +148,16 @@ class SharedMiniBackend:
             self._mini.set_target(head=h, antennas=[a[0], a[1]], body_yaw=float(b))
         except Exception as exc:
             raise BackendError(f"set_target failed: {exc}") from exc
+        if self.recorder is not None:
+            self.recorder.command("set", h, a, b)
 
     def goto_target(self, head: np.ndarray, antennas: Sequence[float], body_yaw: float, duration: float,
                     method: str) -> None:
         h, a, b = check_command(head, antennas, body_yaw)
         self._mini.goto_target(head=h, antennas=[a[0], a[1]], duration=float(duration),
                                method=_interpolation_technique(method), body_yaw=float(b))
+        if self.recorder is not None:
+            self.recorder.command("goto", h, a, b, duration=float(duration))
 
     def present(self) -> PresentState:
         stamps = self._stamps
@@ -178,8 +183,10 @@ class MotionPlayer(MotionService):
         # 감정 모션 앞에 붙는 전이(지금 자세 → 모션 시작 자세) 속도 상한. HW4 기본값(회전 60°/s, 최소 0.5 s)으로는
         # 카드 슬롯을 보던 자세에서 Success까지 1.7 s가 걸려 결제 완료 화면이 늦게 떴다 (MuJoCo 점검).
         # 빨라진 전이도 매번 HW4 prepare_timeline이 정책(관절 속도 등)으로 검사한다 (tests/test_motion_safety.py).
+        # 몸통 상한(HW4 기본 45°/s)도 올린다: 시선을 따라 28° 돌아간 몸통을 되돌리느라 전이가 1.2 s로 늘었다.
         caps = {"max_rot_dps": float(cfg.get("transition_max_rot_dps", 150.0)),
                 "max_antenna_dps": float(cfg.get("transition_max_antenna_dps", 360.0)),
+                "max_body_dps": float(cfg.get("transition_max_body_dps", 90.0)),
                 "min_s": float(cfg.get("transition_min_s", 0.3))}
         super().__init__(backend, library=library, rate_hz=50.0, transition_caps=caps)
         self.gaze_rate_hz = float(cfg.get("gaze_rate_hz", 50.0))
@@ -193,7 +200,18 @@ class MotionPlayer(MotionService):
         self.label_delay = float(cfg.get("label_delay_s", 0.1))
         self.sound_offset_ms = float(cfg.get("sound_offset_ms", 0.0))
         self.sound_player = sound_player
-        self.guard = JointGuard(float(cfg.get("gaze_min_joint_margin_deg", 14.0)))
+        self.guard = JointGuard(float(cfg.get("gaze_min_joint_margin_deg", 18.0)))
+        # 시선이 옆으로 많이 가면 몸통도 같이 돌린다. 몸통을 0°에 두고 머리만 40° 넘게 돌린 채 숙이면(화면·슬롯 보기)
+        # 머리 껍데기가 몸통 윗면에 닿는다: SDK MJCF 충돌 형상으로 잰 최소 간격 -0.6 mm (HW4 모션은 정면에서 3.8 mm 이상).
+        # 데드밴드보다 큰 시선 yaw의 이 비율만큼 몸통이 돈다 (0이면 예전처럼 머리만). 손님 얼굴의 작은 흔들림에는 몸통이 안 움직인다.
+        self.body_follow = float(cfg.get("gaze_body_follow", 0.8))
+        self.body_deadband = math.radians(float(cfg.get("gaze_body_deadband_deg", 10.0)))
+        # 자세·끄덕임까지 더한 최종 숙임(+pitch) 상한. 숙일수록 턱이 몸통에 가까워진다: 몸통이 따라 돌아도 좌우 45°·갸웃 12°에서
+        # 18°면 3.3 mm, 22°면 0.9 mm, 24°면 겹침 (MJCF 충돌 형상). 기본 시선 한계(gaze_pitch_limit_deg)는 올려다볼 때도 쓴다.
+        self.pitch_down_max = math.radians(float(cfg.get("gaze_pitch_down_max_deg", 18.0)))
+        self.user_deadband = math.radians(float(cfg.get("gaze_user_deadband_deg", 2.5)))
+        self.glance_fraction = float(cfg.get("gaze_glance_fraction", 0.6))
+        self.glance_min_hold = float(cfg.get("glance_min_hold_s", 1.0))
         self._points = {"screen": pose_from_matrix(look_at_world_pose(*map(float, screen_point))),
                         "slot": pose_from_matrix(look_at_world_pose(*map(float, slot_point)))}
         self._gaze_lock = threading.Lock()
@@ -206,6 +224,7 @@ class MotionPlayer(MotionService):
         self._last_send = -math.inf
         self._cache: dict[int, tuple[Any, Any]] = {}
         self._base: tuple[float, float] | None = None  # 기본 시선 (yaw, pitch), 워커 스레드 전용
+        self._user_base: tuple[float, float] | None = None  # 마지막으로 얼굴이 보였던 손님 방향, 워커 스레드 전용
         self.gaze_steps = 0  # 시선 루프가 돈 횟수 (약 50 Hz)
         self.gaze_sends = 0  # 실제로 보낸 명령 수 (멈춰 있으면 keepalive 간격으로만 보냄)
 
@@ -228,8 +247,11 @@ class MotionPlayer(MotionService):
             self._user_ray_t = time.perf_counter()
 
     def glance(self, target: str, hold_s: float) -> None:
+        # 최소 유지 시간: 명령→실제 움직임 지연이 약 450 ms라 0.6 s 힐끗보기는 다 돌기도 전에 돌아오라는 명령이 와서
+        # 고개가 까딱하고 끝났다 (11/29 모션 기록: 힐끗보기마다 0.4 s 뒤 명령-실제 차이 40° 이상)
+        hold = max(float(hold_s), self.glance_min_hold)
         with self._gaze_lock:
-            self._glance = (target, time.perf_counter() + float(hold_s))
+            self._glance = (target, time.perf_counter() + hold)
 
     def set_posture(self, name: str) -> None:
         with self._gaze_lock:
@@ -382,8 +404,15 @@ class MotionPlayer(MotionService):
             return
         h.state = HandleState.RUNNING
         self._emit("started", h, duration_s=float(job.timeline.t[-1]), offset_s=round(offset, 3))
-        result = self.executor.run(job, cancel=h._cancel, on_tick=self._ticker(h, offset),
-                                   record_present=self.record_present)
+        recorder = getattr(self.backend, "recorder", None)
+        if recorder is not None:
+            recorder.source = h.key if h.spec is not None else "rest"  # 기록의 출처 열: 이 모션 동안 보낸 명령
+        try:
+            result = self.executor.run(job, cancel=h._cancel, on_tick=self._ticker(h, offset),
+                                       record_present=self.record_present)
+        finally:
+            if recorder is not None:
+                recorder.source = "gaze"
         h.result = result
         self.last_result = result
         if result.last_sample is not None:
@@ -474,13 +503,31 @@ class MotionPlayer(MotionService):
         head: Pose6 | None = None
         if target == "user" and ray is not None and now - ray_t <= self.ray_timeout:
             head = pose_from_matrix(look_at_world_pose(float(ray[0]), float(ray[1]), float(ray[2])))
+            if (self._user_base is not None and abs(head.yaw - self._user_base[0]) < self.user_deadband
+                    and abs(head.pitch - self._user_base[1]) < self.user_deadband):
+                # 얼굴 검출의 작은 흔들림으로 머리를 계속 움직이지 않는다 (머리가 움직이는 동안에만 안테나가 떨렸다)
+                head = Pose6.from_deg_mm(yaw_deg=math.degrees(self._user_base[0]),
+                                         pitch_deg=math.degrees(self._user_base[1]))
+            self._user_base = (head.yaw, head.pitch)
         elif target in self._points:
             head = self._points[target]
+            if target == "screen" and self._user_base is not None and self.glance_fraction < 1.0:
+                # 화면 쪽으로 일부만 돌린다: 끝까지(좌 45°·아래 18°) 보면 손님 얼굴이 카메라 화각(좌우 ±44°·상하 ±28°) 밖으로
+                # 나가 얼굴을 놓쳤다. 손님 쪽에서 화면 쪽으로 이 비율만큼 (카드 슬롯 안내는 끝까지)
+                f = self.glance_fraction
+                uy, up = self._user_base
+                head = Pose6.from_deg_mm(yaw_deg=math.degrees(uy + f * (head.yaw - uy)),
+                                         pitch_deg=math.degrees(up + f * (head.pitch - up)))
         elif target == "wander":
             head = Pose6.from_deg_mm(yaw_deg=18.0 * math.sin(2 * math.pi * now / 14.0),
                                      pitch_deg=-2.0 + 2.0 * math.sin(2 * math.pi * now / 9.0))
         if head is not None:
             base = (head.yaw, head.pitch)
+        elif target == "user" and self._user_base is not None:
+            # 손님 방향 정보가 끊김: 마지막으로 얼굴을 본 쪽으로 돌아간다. 예전에는 마지막 '기본 시선'을 유지해서,
+            # 화면을 힐끗 보는 동안 얼굴이 카메라 밖으로 나가 1초 넘게 끊기면 힐끗보기가 끝나도 화면 쪽에 머물러
+            # 얼굴을 다시 찾지 못했다 (11/29 실제 로봇)
+            base = self._user_base
         elif self._base is not None:  # still, 또는 손님 방향 정보가 끊김: 마지막 '기본 시선'을 유지
             base = self._base
         else:  # 처음: 지금 머리 방향에서 시작
@@ -504,10 +551,15 @@ class MotionPlayer(MotionService):
                     w = 0.35 * math.sin(2 * math.pi * 2.0 * dt / length)
                     g_ant = (w, w)
         head = Pose6(x=offset.x + g_head.x, y=offset.y + g_head.y, z=offset.z + g_head.z,
-                     roll=offset.roll + g_head.roll, pitch=pitch + offset.pitch + g_head.pitch,
+                     roll=offset.roll + g_head.roll,
+                     pitch=min(pitch + offset.pitch + g_head.pitch, self.pitch_down_max),
                      yaw=yaw + offset.yaw + g_head.yaw)
         antennas = (REST.antennas[0] + ant_offset[0] + g_ant[0], REST.antennas[1] + ant_offset[1] + g_ant[1])
-        return RobotState(head=head, antennas=antennas, body_yaw=0.0)
+        return RobotState(head=head, antennas=antennas, body_yaw=self._body_for(head.yaw))
+
+    def _body_for(self, head_yaw: float) -> float:
+        """머리 yaw에 맞춘 몸통 yaw: 데드밴드를 넘는 부분의 body_follow 비율."""
+        return math.copysign(self.body_follow * max(0.0, abs(head_yaw) - self.body_deadband), head_yaw)
 
     def _approach(self, cur: RobotState, tgt: RobotState, dt: float) -> RobotState:
         c, g = cur.head.as_array(), tgt.head.as_array()
@@ -519,4 +571,11 @@ class MotionPlayer(MotionService):
         max_ant = 3.0 * dt
         antennas = tuple(a + max(-max_ant, min(max_ant, self.smoothing * 2.0 * (b - a)))
                          for a, b in zip(cur.antennas, tgt.antennas))
-        return RobotState(head=head, antennas=antennas, body_yaw=cur.body_yaw + 0.1 * (tgt.body_yaw - cur.body_yaw))
+        if self.body_follow > 0.0:
+            # 몸통은 목표가 아니라 '이번 틱의 머리'를 따라간다. 따로 다가가면 머리가 좌→우로 넘어갈 때 몸통이 먼저 돌아
+            # 머리-몸통 상대 yaw가 순간적으로 커진다 (MuJoCo 재생: 간격 0.8 mm, 몸통 268°/s > HW4 정책 243°/s).
+            # 속도는 머리와 같은 상한: 감정 모션이 끝난 자리에서 이어받을 때도 튀지 않는다.
+            body_step = float(np.clip(self._body_for(head.yaw) - cur.body_yaw, -max_ang, max_ang))
+        else:
+            body_step = 0.1 * (tgt.body_yaw - cur.body_yaw)  # 예전 방식 (몸통 목표 0)
+        return RobotState(head=head, antennas=antennas, body_yaw=cur.body_yaw + body_step)

@@ -47,6 +47,53 @@ def _squash(text: str) -> str:
     return re.sub(r"[\s\W_]+", "", text.lower())
 
 
+# 옵션(온도·사이즈)을 물을 때의 Whisper initial_prompt. 메뉴 이름 프롬프트에는 '라떼'가 다섯 번 들어 있어서 "레귤러"·"라지"가
+# "라떼."로 받아 적혔고, 그 말이 메뉴 주문으로 해석돼 음료가 카페라떼로 바뀌었다 (11/29 실제 로봇, 신뢰도 0.59·0.70)
+OPTION_PROMPTS = {"ko": "사이즈: 레귤러, 라지. 작은 거, 큰 거. 온도: 따뜻하게, 아이스.",
+                  "en": "Size: regular or large. Hot or iced."}
+
+
+def menu_names_only(text: str, prompt: str) -> int:
+    """결과가 메뉴 이름만으로 이루어져 있으면 그 개수 (순서 무관), 다른 말이 섞였으면 0."""
+    names = {_squash(n) for n in prompt.split(":", 1)[-1].split(",")} - {""}
+    s = _squash(text)
+    count: list[int | None] = [None] * (len(s) + 1)
+    count[0] = 0
+    for i in range(len(s)):
+        if count[i] is None:
+            continue
+        for name in names:
+            if s.startswith(name, i):
+                j = i + len(name)
+                count[j] = max(count[j] or 0, count[i] + 1)  # type: ignore[operator]
+    return count[len(s)] or 0
+
+
+def prompt_echo(text: str, prompt: str) -> bool:
+    """Whisper가 잘 안 들리는 말을 initial_prompt의 메뉴 나열로 채워 넣었는가.
+
+    11/29 실제 로봇: 옆 사람과의 대화·"다른 메뉴 주문하고 싶어" 같은 말이 두 번이나 정확히 "카페모카, 아인슈페너"
+    (프롬프트에서 나란히 붙은 두 이름, 신뢰도 0.47)로 받아 적혀 두 잔 주문이 됐다. 결과가 프롬프트 메뉴 목록에서
+    이어진 이름 두 개 이상만으로 이루어져 있으면(주문 말·조사 없이) 프롬프트를 베낀 것으로 본다.
+    "카페모카 주세요", "카페모카랑 아인슈페너요"처럼 다른 말이 붙으면 해당하지 않는다.
+    """
+    body = prompt.split(":", 1)[-1]
+    names = [_squash(n) for n in body.split(",")]
+    names = [n for n in names if n]
+    s = _squash(text)
+    if len(names) < 2 or not s:
+        return False
+    for i in range(len(names)):
+        run = names[i]
+        for j in range(i + 1, len(names)):
+            run += names[j]
+            if run == s:
+                return True
+            if len(run) > len(s):
+                break
+    return False
+
+
 def load_hw3_config(cfg: dict[str, Any]) -> Any:
     """HW3에서 검증한 설정(config/default.toml + [speech] hw3_configs)에 키오스크 값만 덮어쓴다."""
     from reachy_s2s.config import load_config
@@ -171,8 +218,11 @@ class KioskSpeech:
         self.prompts = dict(prompts or {})
         self.lang = cfg["session"]["default_lang"]
         self.silence_ms = {"open": float(sp.get("silence_timeout_ms", 800)),
+                           "options": float(sp.get("silence_timeout_ms", 800)),
                            "yesno": float(sp.get("yesno_silence_timeout_ms", 500))}
         self.context = "open"
+        self.prompt_mode = "menu"  # menu: 메뉴 이름 프롬프트 | options: 온도·사이즈 프롬프트 (OPTION_PROMPTS)
+        self.menu_low_conf = float(sp.get("menu_list_min_conf", 0.6))
         self.min_utt_s = float(sp.get("min_utterance_s", 0.25))
         self.max_no_speech = float(sp.get("max_no_speech_prob", 0.7))
         self.overlap_s = float(sp.get("end_overlap_s", 1.0))
@@ -238,6 +288,7 @@ class KioskSpeech:
         from reachy_s2s.engines.vad import SAMPLE_RATE
 
         self.context = context if context in self.silence_ms else "open"
+        self.prompt_mode = "options" if self.context == "options" else "menu"
         # VadSegmenter는 끝점 시간을 샘플 수로 들고 있다 (engines/vad.py VadSegmenter.__init__)
         self.vad.segmenter._silence_timeout = self.silence_ms[self.context] * SAMPLE_RATE / 1000.0
 
@@ -461,7 +512,10 @@ class KioskSpeech:
         acfg = getattr(self.asr, "cfg", None)
         if acfg is None:
             return
-        prompt = self.prompts.get(lang, acfg.initial_prompt)
+        if self.prompt_mode == "options":
+            prompt = OPTION_PROMPTS.get(lang, OPTION_PROMPTS["ko"])
+        else:
+            prompt = self.prompts.get(lang, acfg.initial_prompt)
         if acfg.language != lang or acfg.initial_prompt != prompt:
             self.asr.cfg = replace(acfg, language=lang, initial_prompt=prompt)
 
@@ -491,6 +545,12 @@ class KioskSpeech:
             reason = "hallucination"
         elif nsp is not None and nsp > self.max_no_speech:
             reason = "no_speech"
+        elif prompt_echo(text, getattr(getattr(self.asr, "cfg", None), "initial_prompt", "") or ""):
+            reason = "prompt_echo"  # 메뉴 힌트를 그대로 베낀 결과: 손님이 실제로 한 말이 아니다
+        elif (result.avg_logprob is not None and math.exp(min(0.0, result.avg_logprob)) < self.menu_low_conf
+              and menu_names_only(text, self.prompts.get(lang, "")) >= 2):
+            # 순서가 바뀐 메뉴 나열도 신뢰도가 낮으면 힌트를 채워 넣은 것 ("카페모카, 아메리카노" 0.43, 11/29)
+            reason = "menu_list_low_conf"
         if reason:
             self.bus.log_threadsafe("speech.ignored", reason=reason, text=text, **detail)
             return
