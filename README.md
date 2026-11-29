@@ -57,7 +57,7 @@ uv pip install -e ".[dev]"
 
 ## 실제 로봇과 데스크톱 (2단계)
 
-기준은 HW3를 돌렸던 Windows 데스크톱(RTX 4060 Ti)이고, 같은 절차를 macOS·Linux에서도 쓸 수 있습니다. **처음 로봇에 연결하는 날은 [docs/desktop_check.md](docs/desktop_check.md)의 순서를 따릅니다** (OS별 조건·명령·문제 해결 포함).
+발표장 두뇌 PC는 연구실 NVIDIA 노트북(Windows)입니다 (데스크톱은 못 가져감). HW3를 돌렸던 데스크톱(RTX 4060 Ti)과 macOS·Linux도 같은 절차를 씁니다. **처음 로봇에 연결하는 날은 [docs/desktop_check.md](docs/desktop_check.md)의 순서를 따릅니다** (OS별 조건·명령·문제 해결 포함).
 
 | 단계 | 시작 스크립트 명령 (메뉴 번호) | 하는 일 |
 |---|---|---|
@@ -126,7 +126,7 @@ MuJoCo 시뮬 daemon을 127.0.0.1에 띄워 실제 SDK 경로(명령 전송·상
 | `config/` | `default.toml`(데스크톱·로봇 기준), `dev_laptop.toml`(mock), `sim.toml`(MuJoCo 시뮬 로봇), `menu.json`, `calibration.toml`(데스크톱에서 잰 보정 값, 생기면) |
 | `start_windows.bat`, `start_mac.command`, `start_linux.sh` | OS별 시작 스크립트 (메뉴 / 명령: setup preflight spike calibrate kiosk mock sim test) |
 | `scripts/` | 리눅스 GStreamer webrtc 플러그인 준비(`linux_gstreamer_webrtc.sh`) |
-| `tests/` | NLU·추천·문장·사람 상태·FSM 시나리오(S1–S3, 실패 F1–F7)·자연스러움과 직원 안내(`test_naturalness.py`)·행동 타이밍·인사 모션(`test_greeting.py`)·앱 라우팅(`test_app.py`)·화면 파일 캐시(`test_server.py`)·원격 음성 인식과 CPU 대비책(`test_remote_asr.py`)·로봇 연결 순서(`test_connection.py`)·평가 집계 테스트 |
+| `tests/` | NLU·추천·문장·사람 상태·FSM 시나리오(S1–S3, 실패 F1–F7)·자연스러움과 직원 안내(`test_naturalness.py`)·행동 타이밍·인사 모션(`test_greeting.py`)·앱 라우팅(`test_app.py`)·화면 파일 캐시(`test_server.py`)·원격 음성 인식과 CPU 대비책(`test_remote_asr.py`)·Pi 카드 에이전트의 켜진 직후 가짜 '카드 넣음' 방지(`test_card_agent.py`)·로봇 연결 순서(`test_connection.py`)·평가 집계 테스트 |
 | `logs/` | 실행마다 `events.jsonl` (보고서 수치와 실패 분석용) |
 
 ## 평가 (참가자 10명)

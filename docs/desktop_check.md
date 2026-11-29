@@ -1,7 +1,7 @@
-# 데스크톱 점검 안내 (실제 로봇 첫 연결) — Windows · macOS · Linux
+# 두뇌 PC 점검 안내 (실제 로봇 첫 연결) — Windows · macOS · Linux
 
 목표: 데모를 돌릴 PC와 실제 Reachy Mini에서 2단계 코드가 도는지 확인하고, 키오스크 배치에 맞는 보정 값을 잡는다.
-기준 PC는 HW3를 돌렸던 Windows 데스크톱(RTX 4060 Ti)이고, 같은 절차를 맥과 리눅스에서도 쓸 수 있다.
+발표장 두뇌 PC는 연구실의 NVIDIA 노트북(Windows)이다 (데스크톱은 발표장에 못 가져감, 11/27 결정). HW3를 돌렸던 Windows 데스크톱(RTX 4060 Ti), 맥, 리눅스도 같은 절차를 쓴다.
 예상 시간: 처음 설치 포함 60–90분 (리눅스는 GStreamer 준비로 +15분). 각 단계는 실패해도 다음 단계로 넘어가며 결과를 `logs/`에 남긴다.
 
 ## OS별 시작 스크립트
@@ -35,6 +35,10 @@
 - Intel 맥과 macOS 13 이하는 안 된다: mediapipe 1.0.1·onnxruntime 1.27.0에 해당 패키지가 없다 (uv로 확인).
 - 음성 인식은 GPU가 없으면 자동으로 CPU(int8)로 돈다. 사전 점검이 인식 시간을 재 주니, 느리면(2초 이상) `config/default.toml`의 `[speech] asr_model = "small"`.
 - 공통: Reachy Mini Wireless(충전), 공유기(로봇 192.168.0.15, PC도 같은 공유기), [uv](https://docs.astral.sh/uv/) (없으면 시작 스크립트가 설치 명령을 알려 준다)
+- NVIDIA PC: 그래픽 드라이버만 있으면 된다 (PowerShell에서 `nvidia-smi`가 실행되면 됨). CUDA 툴킷은 따로 설치하지 않는다. `setup`이 GPU를 찾으면 cuBLAS 12·cuDNN 9을 pip으로 함께 받는다
+- 노트북: 전원을 연결해 둔다. 배터리로만 돌리면 GPU가 느려져 음성 인식이 늦어질 수 있다
+- 받는 위치: OneDrive와 동기화되는 문서·바탕 화면 폴더는 피하고 `C:\ReachyCafe` 같은 곳에 받는다 (`.venv`의 파일 수만 개가 동기화된다)
+- 인터넷: `setup`(패키지)과 첫 `preflight`(모델 약 1.6 GB)는 인터넷이 되는 곳(학교 Wi-Fi, 핫스팟)에서 먼저 한다. 그다음 인터넷 없는 공유기로 옮긴다 (5단계)
 - 배치: 손님 기준 **로봇이 화면 왼쪽** (로봇 기준 화면이 왼쪽). 화면 가운데가 로봇 정면에서 **40° 안쪽**이면 시선이 끝까지 간다
 - (선택) Pi 4 + Touch Display 2, 카드 슬롯: 없으면 오퍼레이터 패널의 화면·카드 버튼으로 대신한다
 
@@ -131,6 +135,13 @@ cd ~/ReachyCafe/termproject && ./scripts/linux_gstreamer_webrtc.sh
 - 오퍼레이터 패널 `http://localhost:8000/operator`: 상단 "로봇 real", **상태 → 채널**에 모션 ✓ · 음성 ✓ · 카메라 ✓
 - S1을 실제로 해 본다: 다가가면 인사 → 말로 주문 → 화면 터치로 옵션 → 결제 (카드 슬롯이 없으면 오퍼레이터의 "카드 넣기/빼기")
 - 방화벽 (Pi 4가 이 PC의 8000 포트로 접속): Windows는 처음 실행 때 **개인 네트워크 허용**, 맥은 시스템 설정 > 네트워크 > 방화벽에서 Python 허용, 리눅스는 방화벽을 쓰면 `sudo ufw allow 8000/tcp`
+- (Windows) 공유기 Wi-Fi가 **공용 네트워크**로 잡혀 있으면 개인 네트워크 허용이 적용되지 않아 Pi가 붙지 못한다 → 설정 > 네트워크 및 인터넷 > Wi-Fi > 그 네트워크 > 네트워크 프로필 유형 **개인**
+- 인터넷 없는 공유기에서 시작이 모델 확인으로 멈칫하면 오프라인 모드로 실행한다 (모델은 미리 받아 둔 상태여야 함):
+
+```powershell
+$env:HF_HUB_OFFLINE = '1'; .\start_windows.bat kiosk
+```
+
 - (선택) Pi 4: `pi_agent/kiosk.env`의 `BRAIN_HOST`를 2단계에서 나온 IP로 (pi_agent/SETUP_PI4.md)
 - 끝낼 때는 실행 창에서 **Ctrl+C**: 로봇이 기본 자세(REST)로 돌아간 뒤 연결을 닫는다
 
@@ -145,6 +156,7 @@ cd ~/ReachyCafe/termproject && ./scripts/linux_gstreamer_webrtc.sh
 | 증상 | 확인·해결 |
 |---|---|
 | (Windows) PowerShell에서 `start_windows.bat`를 못 찾음 | 앞에 `.\`를 붙인다: `.\start_windows.bat setup` |
+| Pi 화면이 "연결 중…"에서 안 넘어감 (두뇌 PC를 바꾼 뒤) | Pi `kiosk.env`의 `BRAIN_HOST`가 이 PC IP인지, Windows 네트워크 프로필 **개인**, 방화벽 허용 (5단계) |
 | (맥) 로봇에 연결이 안 됨 (No route to host) | 시스템 설정 > 개인정보 보호 및 보안 > 로컬 네트워크에서 터미널 허용 (macOS 15+) |
 | (맥) 스크립트가 열리지 않음 | 1단계의 `xattr`·`chmod` 명령 |
 | (리눅스) setup이 PyGObject·pycairo 빌드에서 실패 | `start_linux.sh`가 알려 주는 apt 패키지 설치 |

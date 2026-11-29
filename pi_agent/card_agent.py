@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reachy Café 카드 슬롯 에이전트 (Raspberry Pi 4에서 실행).
 
-- 마이크로스위치(GPIO17 ↔ GND, 내부 풀업)로 카드 in/out을 감지해 두뇌 PC(/ws/device)로 보낸다.
+- 마이크로스위치(GPIO17 ↔ GND, 내부 풀업, 채터링 방지 2.2 µF 병렬)로 카드 in/out을 감지해 두뇌 PC(/ws/device)로 보낸다.
 - 두뇌가 보내는 LED 명령(on/off/blink)을 슬롯 LED(GPIO27)에 반영한다.
 - 연결이 끊기면 자동으로 다시 붙는다 (두뇌 PC를 나중에 켜도 됨).
 - GPIO가 없는 PC에서는 --keyboard로 테스트: i + Enter = 카드 넣기, o + Enter = 카드 빼기.
@@ -27,6 +27,13 @@ except ImportError:  # pragma: no cover
 
 
 class GpioIO:
+    # 스위치에 병렬로 단 커패시터(2.2 µF)는 Pi가 켜질 때 비어 있다 (GPIO17 기본값이 풀다운).
+    # 에이전트가 내부 풀업(약 50 kΩ)을 켜면 시정수 약 0.1 s로 충전되는데, 그동안 핀은 LOW = "카드 넣음"으로 읽힌다.
+    # 그 사이에 두뇌 PC에 붙으면 가짜 card in → out을 보내고, 두뇌는 카드 입력을 '사람 있음'으로 쳐서
+    # 빈자리에 인사할 수 있다. 그래서 처음 한 번은 충분히(5τ ≈ 0.6 s보다 길게) 기다린 뒤 상태를 읽는다.
+    # 커패시터를 키우면 이 값도 늘린다 (대략 5 × 50 kΩ × C).
+    settle_s = 1.0
+
     def __init__(self, card_pin: int, led_pin: int, loop: asyncio.AbstractEventLoop, queue: asyncio.Queue[str]):
         from gpiozero import LED, Button
 
@@ -49,6 +56,8 @@ class GpioIO:
 
 class KeyboardIO:
     """GPIO 없이 테스트할 때. 표준 입력에서 i/o를 읽는다."""
+
+    settle_s = 0.0
 
     def __init__(self, loop: asyncio.AbstractEventLoop, queue: asyncio.Queue[str]):
         self.state = "out"
@@ -88,6 +97,7 @@ async def run(args: argparse.Namespace) -> None:
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[str] = asyncio.Queue()
     io = KeyboardIO(loop, queue) if args.keyboard else GpioIO(args.card_gpio, args.led_gpio, loop, queue)
+    await asyncio.sleep(io.settle_s)  # 입력이 자리 잡기 전에는 상태를 읽지 않는다 (GpioIO.settle_s 설명)
     uri = f"ws://{args.host}:{args.port}/ws/device"
     print(f"카드 슬롯 에이전트 → {uri}", flush=True)
 
