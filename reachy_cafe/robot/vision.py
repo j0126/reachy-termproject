@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 
 from ..perception.human_state import Face
-from .connection import pixel_normalized, pixel_ray_world
+from .connection import pixel_normalized, pixel_ray_world, with_focal_scale
 
 log = logging.getLogger(__name__)
 
@@ -134,6 +134,11 @@ class FacePerception:
         # 2–3 s 동안 −3.9 → −19.5 → −7.6°, 한 번은 −39.7°까지). 천천히 따라가는 정도는 그대로 갱신한다
         self.ray_window_s = float(vision.get("ray_still_window_s", 1.2))
         self.ray_max_motion = math.radians(float(vision.get("ray_max_motion_deg", 6.0)))
+        # SDK의 720p 카메라 행렬(K)은 센서 전체(3840×2592)를 1280×720으로 줄였다고 보고 초점거리를 잡지만, 실제 영상은 가운데를
+        # 잘라 쓴 것이라 초점거리가 약 2배다. 그대로 쓰면 얼굴이 가운데에서 벗어난 각도를 2배로 계산해, 다시 겨눌 때마다 손님을
+        # 지나쳐 반대편 같은 거리에 멈춘다 → 가만히 있는 손님 앞에서 좌우로 살랑살랑 (11/30 재분석: 기록 네 번에서 지나침 배율
+        # 좌우 1.9–2.0, 위아래 1.8–2.0. 11/29의 '영상 약 1 s 지연'도 이것을 잘못 본 것)
+        self.focal_scale = float(vision.get("camera_focal_scale", 2.0))
         self._pose_hist: list[tuple[float, np.ndarray]] = []
         self.rays_skipped = 0
         # 카메라 썸네일 (계획 5.2: 240 px JPEG, 5 fps, 얼굴 박스, 블러 옵션). 오퍼레이터·청중 화면에 보여 주기만 하고
@@ -240,7 +245,11 @@ class FacePerception:
                       pitch=None if ang[1] is None else round(ang[1], 1))
                  for fid, box, ang in zip(ids, boxes, angles)]
         self.bus.publish_threadsafe("vision.faces", faces=[f.to_dict() for f in faces], source="camera")
-        self._update_gaze(faces, boxes, head_pose, width, height)
+        # 머리 움직임은 얼굴이 없는 프레임에서도 기록한다. 예전에는 얼굴이 보일 때만 기록해서, 얼굴이 화면 밖으로 나가는
+        # 힐끗보기 동안의 자세가 빠졌다 → 돌아온 직후 '머리가 안 움직였다'고 보고 돌아오는 중에 찍힌 늦은 프레임(얼굴이 영상
+        # 가장자리)으로 방향을 계산해, 손님 쪽으로 돌아온 0.3 s 뒤 오른쪽 위로 15–28° 더 돌았다 (11/30. 카메라 배율 오류로 2배)
+        moving = self._head_moving(head_pose) if head_pose is not None else False
+        self._update_gaze(faces, boxes, head_pose, width, height, moving)
         if self.thumb_on and time.monotonic() - self._thumb_t >= self.thumb_period:
             self._thumb_t = time.monotonic()
             try:
@@ -259,14 +268,17 @@ class FacePerception:
         return mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
 
     def _update_gaze(self, faces: list[Face], boxes: list[tuple[float, float, float, float]],
-                     head_pose: np.ndarray | None, width: int, height: int) -> None:
+                     head_pose: np.ndarray | None, width: int, height: int, moving: bool = False) -> None:
         if self.on_user_ray is None or head_pose is None or not faces:
             return
-        model = self._model if self._model is not None else (self.camera_model() if self.camera_model else None)
+        model = self._model
         if model is None:
-            return
+            raw = self.camera_model() if self.camera_model else None
+            if raw is None:
+                return
+            model = with_focal_scale(raw, self.focal_scale)
         self._model = model
-        if self._head_moving(head_pose):
+        if moving:
             self.rays_skipped += 1
             return
         index = self._primary_index(faces)

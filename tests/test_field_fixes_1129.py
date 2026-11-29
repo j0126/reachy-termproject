@@ -174,6 +174,9 @@ def _manager(cfg):
     m._side = set()
     m._thinking, m._thinking_token, m.thinking_max_s = False, None, 4.0
     m._posture_target = "neutral"
+    m.thinking_min_s, m._thinking_shown_t = 0.8, -1e9
+    m._gesture_until = m._motion_until = m._glance_until = 0.0
+    m.spoken_acts = 0
     return m
 
 

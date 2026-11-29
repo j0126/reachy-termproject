@@ -90,16 +90,20 @@ RECOMMEND = ["추천", "뭐가맛있", "뭐마실", "뭐가좋", "골라줘", "�
              "what's good", "what is good", "something good", "popular", "help me choose"]
 # 단맛 불만은 따로 둔다: "너무 달지 않은 거"·"not too sweet"처럼 부정이면 불만이 아니라 취향(LESS_SWEET)이다
 REJECT_SWEET = ["너무달", "달아요", "too sweet"]
-REJECT = REJECT_SWEET + ["너무써", "써요", "다른거", "다른걸", "별로", "too bitter", "something else", "another one",
+REJECT = REJECT_SWEET + ["너무써", "써요", "다른거", "다른걸", "다른음료", "딴거", "별로", "too bitter", "something else", "another one",
                          "don't like", "do not like", "not that", "other one"]
 CHECKOUT = ["결제", "계산", "그게다", "이게다", "다됐", "주문할게", "주문완료", "주문해", "주문넣", "이대로", "그대로",
+            "주문할래", "주문하겠", "주문할께",  # 11/30: "어, 주문할래요."를 규칙이 몰라 LLM을 1 s 기다렸다
             "pay", "checkout", "check out",
             "that's all", "that is all", "that's it", "i'm done"]
 ADD_MORE = ["더주문", "추가로", "추가할", "더시킬", "추가주문", "메뉴더", "더고를", "order more", "add another",
             "something more", "another drink"]
 # 장바구니·완료 화면에서 "다른 메뉴도 주문하고 싶어요", "다른 거 시킬래요" = 메뉴를 더 고른다 (추천 중의 "다른 거요"는 거절)
-OTHER_ITEM = ["다른메뉴", "다른거", "다른걸", "다른것", "other drink", "something else"]
+OTHER_ITEM = ["다른메뉴", "다른거", "다른걸", "다른것", "다른음료", "딴거", "other drink", "something else"]
 ORDER_VERB = ["주문", "시킬", "시키", "고를", "골라", "볼게", "보고", "살게", "order", "get", "pick"]
+# 주문하는 말의 단서: 비슷한 소리로만 메뉴를 찾았을 때(퍼지 매칭) 이게 없는 긴 말은 주문으로 보지 않는다
+ORDER_CUE = ORDER_VERB + ["주세요", "줘", "할게", "할께", "할래", "마실", "먹을", "하나", "한잔", "드릴", "please", "give",
+                          "i'd like", "i would like", "i want", "can i", "could i", "i'll have", "i'll take"]
 EXPLAIN = ["뭐예요", "뭐에요", "뭔가요", "뭔데", "뭐야", "무슨맛", "어떤맛", "맛이어때", "설명", "들어가",
            "what is", "what s", "whats", "tell me about", "what does", "taste like", "how does it taste"]
 REPEAT = ["다시말", "뭐라고", "못들었", "again", "repeat", "pardon"]
@@ -184,8 +188,9 @@ _QTY_STEM = re.compile(r"^(?:한|두|세|네|다섯|하나|둘|셋|넷|[1-9])?(?
 # 메뉴를 비교하는 질문("딸기랑 바닐라 중에 뭐가 나아요?")은 여러 잔 주문이 아니다
 _QUESTION = ["뭐가", "뭐야", "뭐예요", "어떤게", "어떤거", "어때", "중에", "which", "what", "better"]
 
-ICE = ["아이스", "차가운", "차갑게", "시원하게", "시원한", "iced", "ice", "cold"]
-HOT = ["따뜻한", "따뜻하게", "따듯한", "따듯하게", "뜨거운", "뜨겁게", "핫", "hot", "warm"]
+# "따뜻하고 큰 사이즈로"처럼 "-하고"로 이어 말해도 온도다 (11/30: 이 꼴을 몰라 온도가 빠졌다)
+ICE = ["아이스", "차가운", "차갑게", "차갑고", "시원하게", "시원한", "시원하고", "iced", "ice", "cold"]
+HOT = ["따뜻한", "따뜻하게", "따뜻하고", "따듯한", "따듯하게", "따듯하고", "뜨거운", "뜨겁게", "뜨겁고", "핫", "hot", "warm"]
 # Whisper가 받아 적는 변형도 넣는다 ("레귤라", "레굴러" 등). 실제 로그의 "레고롱"·"레게 러브"는 너무 달라 넣지 않는다
 LARGE = ["라지", "라아지", "라쥐", "큰거", "큰걸", "크게", "큰사이즈", "그란데", "벤티", "large", "big", "grande", "venti"]
 REGULAR = ["레귤러", "레귤라", "레귤로", "레굴러", "레규러", "래귤러", "레귤", "작은", "작게", "보통", "기본", "톨", "스몰",
@@ -210,6 +215,17 @@ _EN_QTY = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
 _KO_QTY_RE = re.compile(r"(다섯|하나|한|두|둘|세|셋|네|넷|[1-9])(?:잔|개|컵)")
 _KO_QTY_ALONE_RE = re.compile(r"(하나|둘|셋|넷)")
 _EN_QTY_RE = re.compile(r"\b(one|two|three|four|five|[1-9])\b")
+# 영어 "two"를 Whisper가 "too"·"to"로 받아 적는다 (11/30 실제 로봇: "Two hot Americano" → "Too hot Americano."로 한 잔만
+# 담김). 문장 맨 앞이나 get·have·take 뒤에서만 본다: "I want to ..."·"I'd like to ..."의 to는 부정사라 넣지 않는다
+_EN_TWO_RE = re.compile(r"(?:^|\b(?:um|uh|so|and|get|have|take|give me)\s+)(?:too|to)\s+")
+_EN_OPTION_WORDS = {"hot", "warm", "iced", "ice", "cold", "large", "regular", "small", "big", "medium"}
+# 로봇이 가리킨 메뉴(추천·설명·품절 대안)를 옵션과 함께 받는 말: "이걸로 따뜻하고 큰 사이즈로 줘", "그러면 라지로 줘",
+# "I'll take it iced". 예전에는 '따뜻한 것'이라는 취향으로 받아 같은 메뉴를 세 번 다시 추천했다 (11/30, 매번 Aha! 모션)
+POINTED_CONTEXTS = ("recommend", "sold_out", "explain")
+POINT_AT = ["이걸로", "그걸로", "저걸로", "이거로", "그거로", "이거", "그거", "저거", "이걸", "그걸",
+            "this one", "that one", "take it", "have it", "i'll take", "i will take", "i'll have", "make it"]
+_TEMP_ADVERB_KO = re.compile(r"따뜻하게|따듯하게|뜨겁게|차갑게|시원하게|아이스로|핫으로")
+_THING_EN = re.compile(r"\b(?:something|anything|drink|drinks|one|ones)\b")
 _YES_TOKEN_RE = re.compile(r"(네|예|응|넵|넹|옙|콜|오케이|ㅇㅋ|ㅇㅇ)+요?")
 # "해줘"만 말한 대답 (앞에 "그럼·그렇게·네·그래·이걸로" 정도): "추천해 드릴까요?"에 "해줘", "이걸로 해 주세요".
 # 다른 동작("추천해줘"·"취소해줘"·"포장해줘")은 앞 규칙에서 먼저 잡힌다
@@ -221,6 +237,12 @@ _NO_FIRST = re.compile(r"(no|nope|nah|아니.*|아뇨.*|아닙니다)")
 # 아이스 아메리카노가 되던 문제. 별칭이 들어 있는 단어의 앞은 온도·크기 말만, 뒤는 조사·수량·요청 말만 허용한다
 _ALIAS_TAIL = re.compile(r"(?:요|로|으로|를|을|은|는|이|가|도|만|랑|하고|하나|한|두|세|네|[1-9]|잔|개|컵|주세요|줘|좀)*")
 _ALIAS_HEAD = ("아이스", "따뜻한", "따듯한", "뜨거운", "차가운", "시원한", "라지", "레귤러", "큰", "작은")
+
+
+def only_fillers(text: str) -> bool:
+    """"어."·"음…"·"um"처럼 군말뿐인 말. 되묻지 않고 넘어간다 (11/30: "어."에 "다시 한 번 말씀해 주시겠어요?")."""
+    tokens = normalize(text).split()
+    return bool(tokens) and all(token in FILLERS or token in ("어어", "음음", "흠흠", "아아", "uh-huh", "hm") for token in tokens)
 
 
 def _short_alias_ok(alias: str, tokens: list[str]) -> bool:
@@ -405,8 +427,13 @@ class NLU:
             _start, _end, item_id, alias = mentions[0]
             item = self.menu.get(item_id)
             alias_temp = item.alias_options.get(alias, {}).get("temp") if item else None
-            entries.append({"item": item_id, "qty": self._qty(chunk_norm, comp), "temp": alias_temp or temp,
-                            "size": size, "notes": notes})
+            entry = {"item": item_id, "qty": self._qty_spoken(chunk_norm, comp, True), "temp": alias_temp or temp,
+                     "size": size, "notes": notes}
+            if entries and entry["qty"] is None and entry == {**entries[-1], "qty": None}:
+                # 같은 메뉴 이름만 되풀이 ("Einspänner, Einspänner."): 못 알아들을까 봐 다시 말한 것이지 두 잔이 아니다.
+                # 예전에는 두 번째가 줄에 남아 다른 메뉴를 담은 뒤 품절 안내가 한 번 더 나왔다 (11/30 실제 로봇)
+                continue
+            entries.append(entry)
         return entries if len(entries) >= 2 else []
 
     # ---- 슬롯 ---------------------------------------------------------------
@@ -478,21 +505,21 @@ class NLU:
                 return True
         return bool(re.search(r"\b(?:one more|another)\b", norm))
 
+    # 온도·사이즈 둘 다 들어 있으면 하나를 고른 말이 아니다: "Hot or iced."(Whisper가 옵션 힌트를 베낀 말, 11/30 실제
+    # 로봇에서 두 번 아이스로 잡힘), "레귤러 아니면 라지?", "아이스 말고 따뜻하게"는 고르지 않고 다시 묻는다
     @staticmethod
     def _temp(norm: str, comp: str) -> str | None:
-        if _has(norm, comp, ICE):
-            return "ice"
-        if _has(norm, comp, HOT):
-            return "hot"
-        return None
+        ice, hot = _has(norm, comp, ICE), _has(norm, comp, HOT)
+        if ice and hot:
+            return None
+        return "ice" if ice else "hot" if hot else None
 
     @staticmethod
     def _size(norm: str, comp: str) -> str | None:
-        if _has(norm, comp, LARGE):
-            return "large"
-        if _has(norm, comp, REGULAR):
-            return "regular"
-        return None
+        large, regular = _has(norm, comp, LARGE), _has(norm, comp, REGULAR)
+        if large and regular:
+            return None
+        return "large" if large else "regular" if regular else None
 
     @staticmethod
     def _qty(norm: str, comp: str) -> int | None:
@@ -507,6 +534,20 @@ class NLU:
         if m:
             token = m.group(1)
             return int(token) if token.isdigit() else _EN_QTY[token]
+        return None
+
+    def _qty_spoken(self, norm: str, comp: str, has_item: bool) -> int | None:
+        """수량 + "two"가 "too/to"로 받아 적힌 경우 (_EN_TWO_RE). 메뉴 이름이 함께 있고, "too/to" 바로 뒤가 온도·사이즈
+        말이거나 메뉴 이름이어야 2로 본다. "Change it to large"(바꾸기)와 "It's too hot"(메뉴 없음)은 아니다."""
+        qty = self._qty(norm, comp)
+        if qty is not None or not has_item or is_korean(norm) or _has(norm, comp, CHANGE):
+            return qty
+        for m in _EN_TWO_RE.finditer(norm):
+            rest = norm[m.end():]
+            words = rest.split()
+            if words and (words[0] in _EN_OPTION_WORDS or any(
+                    compact(rest).startswith(alias) for alias, _id, _a in self._aliases if alias and not is_korean(alias))):
+                return 2
         return None
 
     @staticmethod
@@ -624,7 +665,7 @@ class NLU:
 
         temp = alias_opts.get("temp") or self._temp(norm, comp)
         size = self._size(norm, comp)
-        qty = self._qty(norm, comp)
+        qty = self._qty_spoken(norm, comp, item_id is not None)
         prefs = self._prefs(norm, comp)
         option_context = context in ("options", "cart")
         # "너무 달지 않은 거"·"not too sweet": 단맛 불만 구절이 있어도 부정이면 불만이 아니다
@@ -673,6 +714,10 @@ class NLU:
         # 4) 메뉴 이름 + 질문이면 설명 ("아인슈페너가 뭐예요?"), 아니면 주문
         if item_id and not negated and _has(norm, comp, EXPLAIN):
             return make("explain_item", item=item_id, score=score)
+        if item_id and score < 100.0 and len(comp) > 12 and not (qty or temp or size) and not _has(norm, comp, ORDER_CUE):
+            # 긴 잡담 속 비슷한 소리로 주문을 시작하지 않는다 (11/30: "카페모션이 약간 애매해가지고 와 진짜…"가 카페모카
+            # 86점으로 주문이 됐다). 못 알아들은 말로 넘겨 LLM이 잡담인지 가린다
+            return make("unknown", score=score, candidates=candidates)
         if item_id:
             bare = (len(mentions) == 1 and mentions[0][0] == 0 and comp[mentions[0][1]:] in ("", "요", "이요")
                     and not (qty or temp or size))
@@ -685,6 +730,12 @@ class NLU:
         # 6) 옵션을 묻는 중이면 온도·사이즈가 우선
         if option_context and (temp or size):
             return make("set_option", temp=temp, size=size, qty=qty)  # "아이스 두 잔": 옵션과 수량을 같이
+        # 7-0) 가리킨 메뉴를 옵션과 함께 받기 (POINT_AT 위 설명). 사이즈는 고른 메뉴에만 붙으니 사이즈가 있으면 받기,
+        # 온도만 있으면 "이걸로"처럼 가리키거나 "따뜻하게 줘"(부사)일 때만. "따뜻한 거"·"something hot"은 취향 그대로
+        if context in POINTED_CONTEXTS and item_id is None and (temp or size) and not negated and (
+                size or _has(norm, comp, POINT_AT)
+                or (_TEMP_ADVERB_KO.search(comp) if is_korean(norm) else not _THING_EN.search(norm))):
+            return make("confirm", temp=temp, size=size, qty=qty)
         # 7) "네, 커피 말고요"처럼 취향이 들어 있으면 취향으로 본다
         if prefs and not option_context and context not in ("pay", "done"):
             return make("preference", prefs=prefs)

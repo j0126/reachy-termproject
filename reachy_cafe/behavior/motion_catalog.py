@@ -9,6 +9,11 @@ neutral 변형에는 expressive와 다른 라벨이 있다. 없는 라벨은 기
 
 from __future__ import annotations
 
+# 짧은 제스처의 길이 (s). 실제 로봇은 MotionPlayer가 시선 위에 더해 만들고(robot/motion.py), BehaviorManager는 끄덕임이
+# 끝난 뒤에 힐끗보기를 시작한다. 11/30 실제 로봇: 0.5 s·8° 끄덕임이 측정으로는 3–4°뿐이라 거의 안 보였다 (같은 로그에서
+# HW4 Success 모션의 끄덕임 0.6 s·18°는 명령대로 18° 움직임) → 0.7 s·12°, 좋아요 0.9 s·10°
+GESTURE_S: dict[str, float] = {"nod": 0.7, "antenna_wiggle": 0.9, "approve": 0.9}
+
 MOTIONS: dict[str, dict[str, dict]] = {
     "aha_recommend": {
         "expressive": {"duration": 3.5, "labels": {"think": 0.0, "pop": 0.8, "present": 1.7, "back": 2.8}},

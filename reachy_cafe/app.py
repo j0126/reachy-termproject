@@ -251,8 +251,13 @@ class App:
         elif kind == "speech.end":
             if self._ordering():
                 self.behavior.on_user_speech_end()  # 인식·해석하는 동안 생각 자세
+        elif kind == "speech.ignored":  # 음성 인식 단계에서 버린 말 (힌트 베끼기·환각 등)
+            self.behavior.on_speech_ignored()
         elif kind == "speech.utterance":
+            spoken = self.behavior.spoken_acts
             self.fsm.handle(event, now)  # FSM이 아무도 없을 때의 알아들을 수 없는 말은 버린다
+            if self.behavior.spoken_acts == spoken:
+                self.behavior.on_speech_ignored()  # 대답하지 않은 말(잡담·결제 중 말): 생각 자세를 바로 거둔다
             if self._ordering():  # 받아들여진 말(세션이 시작됐거나 진행 중)만 '있음'·자막으로
                 self.estimator.note_input(now)
                 self.behavior.status(heard=str(event.get("text", "")), activity="thinking")

@@ -100,7 +100,7 @@ def test_process_publishes_faces_and_aims_at_the_eyes():
     assert ray[0] > 0.99 and abs(ray[1]) < 1e-6 and ray[2] > 0.0  # 정면, 눈높이라 살짝 위
     lm.next = ([face(0.05, 0.3, 0.25, 0.7)], [rot_y(0.0)])  # 이미지 왼쪽 = 로봇의 왼쪽(+y)
     perception.process(np.zeros((480, 640, 3), np.uint8), np.eye(4))
-    assert rays[-1][1] > 0.3
+    assert rays[-1][1] > 0.15  # 왼쪽으로 약 17°. camera_focal_scale(2배) 보정 전에는 약 33°로 계산했다
     assert lm.timestamps == sorted(set(lm.timestamps))  # VIDEO 모드: 시각이 계속 늘어야 한다
 
 

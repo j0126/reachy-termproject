@@ -31,19 +31,25 @@ from reachy_motion.safety.checker import prepare, prepare_timeline
 from reachy_motion.service import HandleState, MotionService, Priority, same_state
 from reachy_motion.sound import cue_tick, sound_cue
 
+from ..behavior.motion_catalog import GESTURE_S
+
 log = logging.getLogger(__name__)
 
 # 자세: (머리 오프셋, 안테나 오프셋[right, left] rad). 안테나 +right / -left = 세우기 (HW4 antennas_droop의 반대)
 POSTURES: dict[str, tuple[Pose6, tuple[float, float]]] = {
     "neutral": (Pose6(), (0.0, 0.0)),
-    # 안테나를 더 분명하게 (11/29 분석): 듣기 = 둘 다 앞으로 세움, 생각 = 한쪽만 세운 비대칭
-    "listening": (Pose6.from_deg_mm(roll_deg=6.0, pitch_deg=-3.0), (0.30, -0.30)),
-    "thinking": (Pose6.from_deg_mm(roll_deg=-4.0, pitch_deg=-8.0, yaw_deg=8.0), (0.45, -0.05)),
-    "perk_up": (Pose6.from_deg_mm(pitch_deg=-4.0, z_mm=5.0), (0.35, -0.35)),
-    "tilt": (Pose6.from_deg_mm(roll_deg=12.0), (0.10, -0.10)),
+    # 자세의 차이는 안테나로, 고개는 거의 그대로 (11/30 03:16). 예전에는 듣기 = 갸웃 6°·안테나 17°, 생각 = 반대로 갸웃 4°라
+    # 차례가 바뀔 때마다(1분에 12번) 고개가 좌우로 흔들흔들했고, 그런데도 듣기와 기본이 구별되지 않았다(측정 차이 6°·17°).
+    # 고개 갸웃은 '헷갈려요'(tilt)에만 남긴다
+    "listening": (Pose6.from_deg_mm(pitch_deg=-3.0), (0.60, -0.60)),           # 네 차례예요: 안테나 둘 다 34° 세움
+    "thinking": (Pose6.from_deg_mm(pitch_deg=-8.0, yaw_deg=6.0), (0.75, 0.15)),  # 생각 중: 위·옆을 보고 안테나 한쪽만 43°, 다른 쪽은 내림
+    "perk_up": (Pose6.from_deg_mm(pitch_deg=-4.0, z_mm=5.0), (0.45, -0.45)),
+    "tilt": (Pose6.from_deg_mm(roll_deg=12.0), (0.25, 0.05)),
 }
-# 길이 (s). approve = 메뉴를 고르면 '좋아요' (작은 끄덕임 + 안테나를 잠깐 세움)
-GESTURES = {"nod": 0.5, "antenna_wiggle": 0.9, "approve": 0.8}
+# 길이 (s)는 behavior/motion_catalog.py의 GESTURE_S 하나만 쓴다. approve = 메뉴를 고르면 '좋아요' (끄덕임 + 안테나를 잠깐 세움)
+GESTURES = GESTURE_S
+NOD_PITCH_DEG = 12.0      # 11/30: 8°는 실제 로봇에서 3–4°만 움직였다
+APPROVE_PITCH_DEG = 10.0
 
 # 시선 레이어가 보내는 최종 자세의 범위. HW4 safety/policy.py(roll·pitch 40°, 상대 yaw 60°, x -15..25 mm,
 # y ±40 mm, z -40..24 mm, 안테나 3.05 rad)보다 안쪽으로 잡았다. 감정 모션은 HW4 checker가 따로 검사한다.
@@ -244,6 +250,7 @@ class MotionPlayer(MotionService):
         self._last_send = -math.inf
         self._cache: dict[int, tuple[Any, Any]] = {}
         self._base: tuple[float, float] | None = None  # 기본 시선 (yaw, pitch), 워커 스레드 전용
+        self._glance_from: tuple[float, float] | None = None  # 힐끗보기 직전의 기본 시선 (손님 방향을 모를 때 돌아올 곳)
         self._user_base: tuple[float, float] | None = None  # 마지막으로 얼굴이 보였던 손님 방향, 워커 스레드 전용
         self._lost_since: float | None = None  # 손님 보기 중 얼굴 정보가 끊긴 시각 (힐끗보기 등 다른 목표일 때는 세지 않음)
         self._lost_from: tuple[float, float] | None = None  # 그때의 손님 방향
@@ -540,12 +547,15 @@ class MotionPlayer(MotionService):
                                          pitch_deg=math.degrees(self._user_base[1]))
             self._user_base = (head.yaw, head.pitch)
         elif target in self._points:
+            if glance and self._glance_from is None:  # 잠깐 보는 것만 (set_gaze("screen")처럼 계속 보는 것은 아님)
+                self._glance_from = self._base if self._base is not None else (current.head.yaw, current.head.pitch)
             head = self._points[target]
             f = {"screen": self.glance_fraction, "slot": self.slot_glance_fraction}.get(target, 1.0)
-            if self._user_base is not None and f < 1.0:
-                # 화면·슬롯 쪽으로 일부만 돌린다: 끝까지(좌 45°·아래 18°) 보면 손님 얼굴이 카메라 화각(좌우 ±44°·상하 ±28°)
-                # 밖으로 나가 얼굴을 놓쳤고, 슬롯까지 휙 돌아가는 고개가 어색했다. 손님 쪽에서 그쪽으로 이 비율만큼
-                uy, up = self._user_base
+            ref = self._user_base if self._user_base is not None else (self._glance_from if glance else None)
+            if ref is not None and f < 1.0:
+                # 화면·슬롯 쪽으로 일부만 돌린다: 끝까지(좌 45°·아래 18°) 보면 손님 얼굴이 카메라 화각 밖으로 나가 얼굴을
+                # 놓쳤고, 슬롯까지 휙 돌아가는 고개가 어색했다. 손님 쪽(모르면 힐끗보기 전에 보던 곳)에서 그쪽으로 이 비율만큼
+                uy, up = ref
                 head = Pose6.from_deg_mm(yaw_deg=math.degrees(uy + f * (head.yaw - uy)),
                                          pitch_deg=math.degrees(up + f * (head.pitch - up)))
         elif target == "wander":
@@ -577,6 +587,13 @@ class MotionPlayer(MotionService):
             base = self._user_base
         else:
             self._lost_since = None
+        if target not in self._points and self._glance_from is not None:
+            back, self._glance_from = self._glance_from, None
+            if head is None and not (target == "user" and self._user_base is not None):
+                # 힐끗보기가 끝났는데 손님 방향을 모름: 힐끗보기 전에 보던 곳으로 돌아온다. 예전에는 화면 쪽(좌 45°·아래 18°)에
+                # 남아, 그 방향에서는 얼굴이 카메라에 안 잡혀 22초 동안 바닥 쪽을 보고 있었다 (11/30 02:31: 인사 직후
+                # 아직 손님 방향을 못 잡은 채 메뉴 안내 힐끗보기). 숙임 상한에 걸려 끄덕임도 0°였다
+                self._base = back
         if head is not None:
             base = (head.yaw, head.pitch)
         elif target == "user" and self._user_base is not None:
@@ -599,13 +616,13 @@ class MotionPlayer(MotionService):
             length = GESTURES.get(name, 0.0)
             if dt <= length:
                 if name == "nod":
-                    g_head = Pose6.from_deg_mm(pitch_deg=8.0 * math.sin(math.pi * dt / length))
+                    g_head = Pose6.from_deg_mm(pitch_deg=NOD_PITCH_DEG * math.sin(math.pi * dt / length))
                 elif name == "antenna_wiggle":
                     w = 0.35 * math.sin(2 * math.pi * 2.0 * dt / length)
                     g_ant = (w, w)
                 elif name == "approve":
                     s = math.sin(math.pi * dt / length)
-                    g_head = Pose6.from_deg_mm(pitch_deg=6.0 * s)
+                    g_head = Pose6.from_deg_mm(pitch_deg=APPROVE_PITCH_DEG * s)
                     g_ant = (0.4 * s, -0.4 * s)  # 둘 다 세웠다가 돌아옴 (+right / -left = 세우기)
         head = Pose6(x=offset.x + g_head.x, y=offset.y + g_head.y, z=offset.z + g_head.z,
                      roll=offset.roll + g_head.roll,

@@ -32,11 +32,11 @@ def test_three_misheard_turns_call_staff_once_then_staff_resumes(h: Harness) -> 
     """되묻기 → 화면 권유 → 세 번째에 직원 호출. 같은 말을 끝없이 되풀이하지 않는다."""
     start(h)
     for _ in range(3):
-        h.say("음음")
+        h.say("그 뭐더라 저기")
     assert h.out.says()[-3:] == ["repair", "repair_touch", "staff_repair"]
     staff = h.out.acts[-1]
     assert staff.notice == "staff" and h.state == "MENU"           # 주문 상태는 그대로
-    h.say("음음")
+    h.say("그 뭐더라 저기")
     assert h.out.says().count("staff_repair") == 1                 # 두 번 부르지 않는다
     h.fsm.staff_done(h.now)
     done, again = h.out.acts[-2:]
@@ -47,10 +47,10 @@ def test_three_misheard_turns_call_staff_once_then_staff_resumes(h: Harness) -> 
 
 def test_using_the_screen_resets_the_repair_ladder(h: Harness) -> None:
     start(h)
-    h.say("음음")
-    h.say("음음")
+    h.say("그 뭐더라 저기")
+    h.say("그 뭐더라 저기")
     h.touch("recommend")                                            # 화면을 쓰고 있다
-    h.say("음음")
+    h.say("그 뭐더라 저기")
     assert h.out.says()[-1] == "repair" and "staff_repair" not in h.out.says()
 
 
@@ -58,7 +58,7 @@ def test_auto_staff_flag_off_keeps_suggesting_the_screen(h: Harness) -> None:
     h.fsm.features["auto_staff"] = False
     start(h)
     for _ in range(3):
-        h.say("음음")
+        h.say("그 뭐더라 저기")
     assert h.out.says()[-1] == "repair_touch" and "staff_repair" not in h.out.says()
 
 

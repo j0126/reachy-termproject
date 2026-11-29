@@ -137,6 +137,17 @@ class RobotLink:
             return None
 
 
+def with_focal_scale(model: dict[str, Any], scale: float) -> dict[str, Any]:
+    """초점거리(fx, fy)만 scale배 한 카메라 모델 (가운데 잘라 쓴 영상). 주점(cx, cy)과 왜곡 계수는 그대로:
+    왜곡은 정규 좌표(각도의 tan)로 정의돼 있어 초점거리가 맞으면 잘라 쓴 영상에도 그대로 맞는다."""
+    if abs(scale - 1.0) < 1e-9:
+        return model
+    K = np.array(model["K"], dtype=np.float64, copy=True)
+    K[0, 0] *= scale
+    K[1, 1] *= scale
+    return {**model, "K": K}
+
+
 def pixel_normalized(u: float, v: float, model: dict[str, Any]) -> tuple[float, float]:
     """카메라 픽셀 (u, v) → 왜곡을 편 정규 좌표 (x 오른쪽, y 아래). atan을 하면 카메라 가운데에서 벗어난 각도."""
     from reachy_mini.media.camera_utils import undistort_points

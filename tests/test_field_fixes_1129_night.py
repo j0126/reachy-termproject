@@ -60,11 +60,14 @@ def test_no_re_aiming_right_after_the_robot_changes_its_own_posture() -> None:
     now = time.perf_counter()
     p.set_user_ray(_ray(0.0), cam=(0.0, 0.0))
     _yaw(p, now)
-    p.set_posture("thinking")                          # 고개를 옆으로 8° 돌리는 자세: 얼굴이 가운데에서 벗어나 보인다
-    p.set_user_ray(_ray(7.0), cam=(math.radians(8.0), 0.0))
-    assert _yaw(p, now + 0.1) == pytest.approx(0.0 + 8.0, abs=0.3)   # 기본 시선 0° + 자세 오프셋 8°
+    from reachy_cafe.robot.motion import POSTURES
+
+    off = math.degrees(POSTURES["thinking"][0].yaw)
+    p.set_posture("thinking")                          # 고개를 옆으로 돌리는 자세: 얼굴이 가운데에서 벗어나 보인다
+    p.set_user_ray(_ray(off - 1.0), cam=(math.radians(off), 0.0))
+    assert _yaw(p, now + 0.1) == pytest.approx(0.0 + off, abs=0.3)   # 기본 시선 0° + 자세 오프셋
     p.set_user_ray(_ray(20.0), cam=(math.radians(14.0), 0.0))       # 그래도 크게 움직이면 따라간다
-    assert _yaw(p, now + 0.2) == pytest.approx(20.0 + 8.0, abs=0.3)
+    assert _yaw(p, now + 0.2) == pytest.approx(20.0 + off, abs=0.3)
     p.close()
 
 
@@ -122,7 +125,7 @@ def test_success_chime_comes_when_the_payment_is_approved(h: Harness) -> None:
     n = len(h.out.motions())
     h.card("out")
     assert h.state == "DONE" and len(h.out.motions()) == n             # 카드를 뺄 때는 Success를 다시 하지 않는다
-    assert h.out.last_say().gesture == "nod"
+    assert h.out.last_say().gesture == "approve"                       # 11/30: 작은 끄덕임은 거의 안 보여서 좋아요
 
 
 def test_screen_payment_still_celebrates_at_the_order_number(h: Harness) -> None:

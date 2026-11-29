@@ -27,7 +27,7 @@ def test_s1_full_order(h: Harness) -> None:
     h.card("out")
     assert h.state == "DONE"
     done = h.out.last_say()
-    assert done.motion is None and done.gesture == "nod" and done.slots == {"number": 1}
+    assert done.motion is None and done.gesture == "approve" and done.slots == {"number": 1}  # 작별: 끄덕임 + 안테나
     h.advance(8.1)
     assert h.state == "IDLE"
 
@@ -143,7 +143,7 @@ def test_misheard_speech_shows_candidates_then_touch(h: Harness) -> None:     # 
 def test_repeated_misrecognition_falls_back_to_touch(h: Harness) -> None:
     h.human("ENGAGED")
     h.touch("start")
-    h.say("음음")
+    h.say("그 뭐더라 저기")
     h.say("어어어 그거")
     assert h.out.last_say().say == "repair_touch"
 
@@ -381,7 +381,7 @@ def test_closing_the_explanation_returns_to_the_menu_plan(h: Harness) -> None:
 def test_repair_plan_shows_once_then_the_state_plan_returns(h: Harness) -> None:
     h.human("ENGAGED")
     h.touch("start")
-    h.say("음음")
+    h.say("그 뭐더라 저기")
     assert h.out.acts[-1].plan == "repair"
     h.say("다시 말해 주세요")                              # 되묻기가 아니라 그 앞의 실제 질문을 반복
     assert h.out.acts[-1].say == "menu_prompt" and h.out.acts[-1].plan == "browsing"
@@ -407,7 +407,7 @@ def test_clearing_all_preferences_switches_the_plan_to_asking(h: Harness) -> Non
 def test_every_act_carries_a_plan(h: Harness) -> None:
     h.human("ENGAGED")
     h.say("따뜻한 라떼 하나 주세요")
-    h.say("음음")
+    h.say("그 뭐더라 저기")
     h.touch("set_option", key="size", value="regular")
     h.say("아니요")
     h.say("네")
