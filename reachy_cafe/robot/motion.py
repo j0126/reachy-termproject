@@ -212,7 +212,23 @@ class MotionPlayer(MotionService):
         # 18°면 3.3 mm, 22°면 0.9 mm, 24°면 겹침 (MJCF 충돌 형상). 기본 시선 한계(gaze_pitch_limit_deg)는 올려다볼 때도 쓴다.
         self.pitch_down_max = math.radians(float(cfg.get("gaze_pitch_down_max_deg", 18.0)))
         self.user_deadband = math.radians(float(cfg.get("gaze_user_deadband_deg", 2.5)))
+        # 얼굴이 카메라 가운데에서 이 각도 안이면 머리를 다시 겨누지 않는다 (사람끼리도 얼굴의 작은 움직임은 눈으로 따라가지
+        # 고개로 따라가지 않는다). 11/29 21:11 모션 기록: 듣기 자세(갸웃 6°)와 말하기 자세를 오갈 때마다 손님 방향 추정이
+        # 약 3° 바뀌고, 올려다볼 때 머리가 명령보다 3-4° 덜 가서 추정이 조금씩 밀려, 월드 방향 데드밴드(2.5°)를 넘을 때마다
+        # 고개가 좌우로 2-3°씩 살살 흔들렸다. 카메라 안의 위치는 머리 자세 계산(FK) 오차와 상관이 없다.
+        self.user_hold = math.radians(float(cfg.get("gaze_user_hold_deg", 6.0)))
+        # 자세·제스처를 바꾼 직후에는 그 움직임 때문에 얼굴 위치가 흔들려 보인다: 이 시간 동안은 손님이 크게(refind) 움직인
+        # 경우만 다시 겨눈다. 고개를 옆으로 돌리는 자세(생각)를 하는 동안도 같다
+        self.posture_settle = float(cfg.get("gaze_posture_settle_s", 1.0))
+        self.user_refind = math.radians(float(cfg.get("gaze_user_refind_deg", 12.0)))
         self.glance_fraction = float(cfg.get("gaze_glance_fraction", 0.6))
+        # 카드 슬롯 안내도 끝까지 보지 않고 이 비율만큼: 손님을 올려다보던 자세에서 슬롯(아래 18°·왼쪽 42°)까지 0.5 s에
+        # 고개와 몸통이 크게 휙 돌아가 '포스기를 쳐다보는' 것처럼 어색했다 (11/29 21:11 시연)
+        self.slot_glance_fraction = float(cfg.get("slot_glance_fraction", 0.7))
+        # 손님 얼굴을 놓치면 lost_hold 동안 그 자리를 보다가 lost_return에 걸쳐 정면(키오스크 앞)으로 천천히 돌아온다.
+        # 11/29 21:11: 손님이 왼쪽으로 걸어 나가자 끝(45°)까지 따라간 뒤, 빈 곳을 28° 올려다본 채 13초 동안 멈춰 있었다
+        self.lost_hold = float(cfg.get("gaze_lost_hold_s", 2.0))
+        self.lost_return = float(cfg.get("gaze_lost_return_s", 2.5))
         self.glance_min_hold = float(cfg.get("glance_min_hold_s", 1.0))
         self._points = {"screen": pose_from_matrix(look_at_world_pose(*map(float, screen_point))),
                         "slot": pose_from_matrix(look_at_world_pose(*map(float, slot_point)))}
@@ -221,12 +237,18 @@ class MotionPlayer(MotionService):
         self._glance: tuple[str, float] | None = None
         self._user_ray: np.ndarray | None = None
         self._user_ray_t = -math.inf
+        self._user_cam: tuple[float, float] | None = None  # 그 프레임에서 얼굴이 카메라 가운데에서 벗어난 각도 (rad: 오른쪽·아래 +)
         self._posture = "neutral"
+        self._posture_t = -math.inf
         self._gesture: tuple[str, float] | None = None
         self._last_send = -math.inf
         self._cache: dict[int, tuple[Any, Any]] = {}
         self._base: tuple[float, float] | None = None  # 기본 시선 (yaw, pitch), 워커 스레드 전용
         self._user_base: tuple[float, float] | None = None  # 마지막으로 얼굴이 보였던 손님 방향, 워커 스레드 전용
+        self._lost_since: float | None = None  # 손님 보기 중 얼굴 정보가 끊긴 시각 (힐끗보기 등 다른 목표일 때는 세지 않음)
+        self._lost_from: tuple[float, float] | None = None  # 그때의 손님 방향
+        self._exit_side = 1.0  # 손님이 마지막으로 사라진 쪽 (+왼쪽): 둘러보기를 그쪽부터
+        self._wander_t0: float | None = None
         self.gaze_steps = 0  # 시선 루프가 돈 횟수 (약 50 Hz)
         self.gaze_sends = 0  # 실제로 보낸 명령 수 (멈춰 있으면 keepalive 간격으로만 보냄)
 
@@ -243,9 +265,11 @@ class MotionPlayer(MotionService):
             self._points = {**self._points, name: pose}
         return pose
 
-    def set_user_ray(self, ray: Sequence[float] | None) -> None:
+    def set_user_ray(self, ray: Sequence[float] | None, cam: Sequence[float] | None = None) -> None:
+        """ray: 손님 눈높이의 월드 방향. cam: 같은 프레임에서 얼굴이 카메라 가운데에서 벗어난 각도 (가로, 세로 rad)."""
         with self._gaze_lock:
             self._user_ray = None if ray is None else np.asarray(ray, dtype=np.float64)
+            self._user_cam = None if ray is None or cam is None else (float(cam[0]), float(cam[1]))
             self._user_ray_t = time.perf_counter()
 
     def glance(self, target: str, hold_s: float) -> None:
@@ -256,8 +280,11 @@ class MotionPlayer(MotionService):
             self._glance = (target, time.perf_counter() + hold)
 
     def set_posture(self, name: str) -> None:
+        name = name if name in POSTURES else "neutral"
         with self._gaze_lock:
-            self._posture = name if name in POSTURES else "neutral"
+            if name != self._posture:
+                self._posture_t = time.perf_counter()
+            self._posture = name
 
     def gesture(self, name: str) -> None:
         if name in GESTURES:
@@ -350,6 +377,7 @@ class MotionPlayer(MotionService):
                     if h.done:
                         continue
                     self._current = h
+                    self._lost_since = None  # 감정 모션 동안은 시선 레이어가 쉰다: 그 시간을 '얼굴을 놓친 시간'으로 세지 않음
                 elif (self._idle is not None and not self._prep_queue
                       and time.monotonic() - self._last_activity >= self._idle[2]):
                     idle_play = (self._idle[0], self._idle[1])
@@ -496,8 +524,9 @@ class MotionPlayer(MotionService):
         with self._gaze_lock:
             glance = self._glance if self._glance and now < self._glance[1] else None
             target = glance[0] if glance else self._gaze
-            ray, ray_t = self._user_ray, self._user_ray_t
+            ray, ray_t, cam = self._user_ray, self._user_ray_t, self._user_cam
             posture = POSTURES.get(self._posture, POSTURES["neutral"])
+            posture_t = self._posture_t
             gesture = self._gesture
         if target == "rest":  # park(): 기본 자세 그대로 (자세·제스처 오프셋 없음)
             self._base = (0.0, 0.0)
@@ -505,30 +534,52 @@ class MotionPlayer(MotionService):
         head: Pose6 | None = None
         if target == "user" and ray is not None and now - ray_t <= self.ray_timeout:
             head = pose_from_matrix(look_at_world_pose(float(ray[0]), float(ray[1]), float(ray[2])))
-            if (self._user_base is not None and abs(head.yaw - self._user_base[0]) < self.user_deadband
-                    and abs(head.pitch - self._user_base[1]) < self.user_deadband):
-                # 얼굴 검출의 작은 흔들림으로 머리를 계속 움직이지 않는다 (머리가 움직이는 동안에만 안테나가 떨렸다)
+            if self._user_base is not None and self._hold_user(now, head, cam, posture, posture_t, gesture):
+                # 얼굴 검출의 작은 흔들림·자기 자세 변화로 머리를 계속 움직이지 않는다 (머리가 움직이는 동안 안테나도 떨렸다)
                 head = Pose6.from_deg_mm(yaw_deg=math.degrees(self._user_base[0]),
                                          pitch_deg=math.degrees(self._user_base[1]))
             self._user_base = (head.yaw, head.pitch)
         elif target in self._points:
             head = self._points[target]
-            if target == "screen" and self._user_base is not None and self.glance_fraction < 1.0:
-                # 화면 쪽으로 일부만 돌린다: 끝까지(좌 45°·아래 18°) 보면 손님 얼굴이 카메라 화각(좌우 ±44°·상하 ±28°) 밖으로
-                # 나가 얼굴을 놓쳤다. 손님 쪽에서 화면 쪽으로 이 비율만큼 (카드 슬롯 안내는 끝까지)
-                f = self.glance_fraction
+            f = {"screen": self.glance_fraction, "slot": self.slot_glance_fraction}.get(target, 1.0)
+            if self._user_base is not None and f < 1.0:
+                # 화면·슬롯 쪽으로 일부만 돌린다: 끝까지(좌 45°·아래 18°) 보면 손님 얼굴이 카메라 화각(좌우 ±44°·상하 ±28°)
+                # 밖으로 나가 얼굴을 놓쳤고, 슬롯까지 휙 돌아가는 고개가 어색했다. 손님 쪽에서 그쪽으로 이 비율만큼
                 uy, up = self._user_base
                 head = Pose6.from_deg_mm(yaw_deg=math.degrees(uy + f * (head.yaw - uy)),
                                          pitch_deg=math.degrees(up + f * (head.pitch - up)))
         elif target == "wander":
-            head = Pose6.from_deg_mm(yaw_deg=18.0 * math.sin(2 * math.pi * now / 14.0),
-                                     pitch_deg=-2.0 + 2.0 * math.sin(2 * math.pi * now / 9.0))
-        if head is not None:
-            base = (head.yaw, head.pitch)
+            if self._wander_t0 is None:
+                self._wander_t0 = now
+            # 손님이 사라진 쪽부터 둘러본다 (예전: 시각에 따라 아무 쪽이나. 11/29 21:11에는 왼쪽으로 나간 손님을 오른쪽부터 찾았다)
+            t = now - self._wander_t0
+            head = Pose6.from_deg_mm(yaw_deg=self._exit_side * 18.0 * math.sin(2 * math.pi * t / 14.0),
+                                     pitch_deg=-2.0 + 2.0 * math.sin(2 * math.pi * t / 9.0))
+        if target != "wander":
+            self._wander_t0 = None
+        if target == "user" and head is not None:
+            self._lost_since = None
         elif target == "user" and self._user_base is not None:
             # 손님 방향 정보가 끊김: 마지막으로 얼굴을 본 쪽으로 돌아간다. 예전에는 마지막 '기본 시선'을 유지해서,
             # 화면을 힐끗 보는 동안 얼굴이 카메라 밖으로 나가 1초 넘게 끊기면 힐끗보기가 끝나도 화면 쪽에 머물러
-            # 얼굴을 다시 찾지 못했다 (11/29 실제 로봇)
+            # 얼굴을 다시 찾지 못했다 (11/29 실제 로봇). 오래 끊기면 정면으로 천천히 돌아온다 (손님은 키오스크 앞으로 돌아온다)
+            if self._lost_since is None:
+                self._lost_since, self._lost_from = now, self._user_base
+                if abs(self._user_base[0]) > math.radians(5.0):
+                    self._exit_side = math.copysign(1.0, self._user_base[0])
+            k = (now - self._lost_since - self.lost_hold) / max(self.lost_return, 1e-3)
+            if k > 0.0 and self._lost_from is not None:
+                k = min(1.0, k)
+                k = k * k * (3.0 - 2.0 * k)  # 천천히 출발해 천천히 멈춤
+                fy, fp = self._lost_from
+                # 손님 방향 자체를 옮긴다: 정면에서 얼굴이 다시 보이면 옛 방향(45°)으로 돌아가지 않고 거기서부터 겨눈다
+                self._user_base = (fy * (1.0 - k), fp)
+            base = self._user_base
+        else:
+            self._lost_since = None
+        if head is not None:
+            base = (head.yaw, head.pitch)
+        elif target == "user" and self._user_base is not None:
             base = self._user_base
         elif self._base is not None:  # still, 또는 손님 방향 정보가 끊김: 마지막 '기본 시선'을 유지
             base = self._base
@@ -562,6 +613,22 @@ class MotionPlayer(MotionService):
                      yaw=yaw + offset.yaw + g_head.yaw)
         antennas = (REST.antennas[0] + ant_offset[0] + g_ant[0], REST.antennas[1] + ant_offset[1] + g_ant[1])
         return RobotState(head=head, antennas=antennas, body_yaw=self._body_for(head.yaw))
+
+    def _hold_user(self, now: float, head: Pose6, cam: tuple[float, float] | None,
+                   posture: tuple[Pose6, tuple[float, float]], posture_t: float,
+                   gesture: tuple[str, float] | None) -> bool:
+        """손님 방향(_user_base)을 그대로 둘까. 새 추정(head)으로 다시 겨누는 건 얼굴이 분명히 벗어났을 때만."""
+        base_yaw, base_pitch = self._user_base  # type: ignore[misc]
+        moving_self = (now - posture_t < self.posture_settle or abs(posture[0].yaw) > 1e-6
+                       or (gesture is not None and now - gesture[1] < GESTURES.get(gesture[0], 0.0) + self.posture_settle))
+        if moving_self and (cam is None or abs(cam[0]) < self.user_refind):
+            return True
+        if cam is not None:
+            # 이미 끝까지 올려다보거나 숙였는데 얼굴이 그보다 더 위·아래면 세로로는 더 할 게 없다
+            clamped = (base_pitch <= -self.pitch_limit and cam[1] < 0) or (base_pitch >= self.pitch_limit and cam[1] > 0)
+            return abs(cam[0]) < self.user_hold and (abs(cam[1]) < self.user_hold or clamped)
+        # 카메라 정보가 없으면(시뮬·옛 호출) 월드 방향 데드밴드
+        return abs(head.yaw - base_yaw) < self.user_deadband and abs(head.pitch - base_pitch) < self.user_deadband
 
     def _body_for(self, head_yaw: float) -> float:
         """머리 yaw에 맞춘 몸통 yaw: 데드밴드를 넘는 부분의 body_follow 비율."""

@@ -1,0 +1,150 @@
+{
+ "folder": "logs/20261129_211153",
+ "commands": {
+  "n": 6357,
+  "span_s": 235.4,
+  "hz": 27.0,
+  "sources": {
+   "aha_recommend:expressive": 195,
+   "boredom:expressive": 244,
+   "failure:expressive": 201,
+   "gaze": 5325,
+   "greeting:expressive": 148,
+   "success:expressive": 244
+  }
+ },
+ "measured": {
+  "joints": 11882,
+  "head": 11882
+ },
+ "stalls": [
+  {
+   "at": 6.5,
+   "gap_ms": 813,
+   "context": "출처=gaze"
+  },
+  {
+   "at": 101.52,
+   "gap_ms": 266,
+   "context": "출처=gaze 상태=CART 자세=neutral 말=\"따뜻한 바닐라 라떼 라지 한 잔, 아이스 바\""
+  },
+  {
+   "at": 168.33,
+   "gap_ms": 266,
+   "context": "출처=gaze 상태=OPTIONS 자세=listening 말=\"사이즈는 레귤러와 라지 중 어떤 걸로 드릴까\""
+  },
+  {
+   "at": 188.88,
+   "gap_ms": 266,
+   "context": "출처=gaze 상태=CART 자세=listening"
+  },
+  {
+   "at": 191.06,
+   "gap_ms": 265,
+   "context": "출처=gaze 상태=CART 힐끗보기=screen(2.0s 전) 자세=thinking"
+  },
+  {
+   "at": 159.86,
+   "gap_ms": 250,
+   "context": "출처=gaze 상태=OPTIONS 자세=neutral 말=\"따뜻하게 드릴까요, 아이스로 드릴까요?\""
+  },
+  {
+   "at": 154.44,
+   "gap_ms": 219,
+   "context": "출처=gaze 상태=RECOMMEND"
+  },
+  {
+   "at": 196.16,
+   "gap_ms": 203,
+   "context": "출처=gaze 상태=PAY_WAIT_CARD 힐끗보기=slot(0.5s 전) 자세=neutral 말=\"IC칩이 있는 쪽부터 아래 투입구에 꽂아 주\""
+  }
+ ],
+ "stall_count": 14,
+ "stall_ms_p99": 32.0,
+ "jumps": [],
+ "jump_count": 0,
+ "antenna_jitter": {
+  "windows": 217,
+  "head_still_deg_per_sample": 0.015,
+  "head_moving_deg_per_sample": 0.021,
+  "head_moving_share": 0.96
+ },
+ "tracking": {
+  "lag_ms": 200,
+  "deg_median": 4.25,
+  "deg_p95": 7.24,
+  "deg_max": 11.88,
+  "mm_p95": 4.38,
+  "episodes": [
+   {
+    "start": 123.41,
+    "end": 123.58,
+    "peak": 11.88,
+    "at": 123.47,
+    "context": "출처=gaze 상태=RECOMMEND 자세=neutral 말=\"히비스커스 티는 어떠세요? 덜 달고 상큼한 \""
+   },
+   {
+    "start": 120.98,
+    "end": 121.05,
+    "peak": 10.85,
+    "at": 121.05,
+    "context": "출처=aha_recommend:expressive 상태=RECOMMEND 자세=neutral"
+   },
+   {
+    "start": 163.77,
+    "end": 164.41,
+    "peak": 10.68,
+    "at": 164.03,
+    "context": "출처=gaze 상태=OPTIONS 자세=neutral 말=\"사이즈는 레귤러와 라지 중 어떤 걸로 드릴까\""
+   },
+   {
+    "start": 158.11,
+    "end": 158.95,
+    "peak": 10.68,
+    "at": 158.53,
+    "context": "출처=gaze 상태=OPTIONS 자세=neutral 말=\"따뜻하게 드릴까요, 아이스로 드릴까요?\""
+   },
+   {
+    "start": 77.89,
+    "end": 78.83,
+    "peak": 10.56,
+    "at": 78.73,
+    "context": "출처=gaze 상태=CART 힐끗보기=screen(1.2s 전)"
+   },
+   {
+    "start": 41.28,
+    "end": 41.47,
+    "peak": 9.94,
+    "at": 41.3,
+    "context": "출처=gaze 상태=OPTIONS 자세=neutral 말=\"따뜻하게 드릴까요, 아이스로 드릴까요?\""
+   },
+   {
+    "start": 191.88,
+    "end": 192.5,
+    "peak": 9.91,
+    "at": 192.27,
+    "context": "출처=gaze 상태=CART 자세=thinking"
+   },
+   {
+    "start": 13.86,
+    "end": 14.06,
+    "peak": 9.72,
+    "at": 13.88,
+    "context": "출처=gaze 상태=GREET 자세=perk_up 말=\"안녕하세요! 주문 도와드릴까요?\""
+   }
+  ],
+  "episode_count": 56
+ },
+ "clearance_cmd": {
+  "min_mm": 3.83,
+  "p01_mm": 5.73,
+  "episodes": [],
+  "episode_count": 0
+ },
+ "clearance_meas": {
+  "min_mm": 2.9,
+  "p01_mm": 3.15,
+  "episodes": [],
+  "episode_count": 0
+ }
+}

@@ -35,6 +35,28 @@ from .hwpaths import resolve_hw3_file
 
 log = logging.getLogger(__name__)
 
+_SINO_DIGITS = "영일이삼사오육칠팔구"
+# "주문번호는 5번" → "주문번호는 오번". HW3 숫자 읽기(ko_tts_text)는 '번'을 횟수로 보고 "다섯 번"으로 읽는다 (11/29 21:11 시연).
+# 번호는 한자어로 읽는다. 화면·자막은 숫자 그대로 두고 소리로 낼 글자만 바꾼다
+_ORDER_NUMBER = re.compile(r"(주문\s*번호\s*[는은이가]?\s*)(\d{1,4})(\s*번)")
+
+
+def sino_ko(n: int) -> str:
+    """0-9999를 한자어 수로 (12 → 십이, 105 → 백오). 1은 자리 앞에서 생략 (십, 백, 천)."""
+    if n == 0:
+        return "영"
+    out = ""
+    for value, unit in ((1000, "천"), (100, "백"), (10, "십"), (1, "")):
+        d, n = divmod(n, value)
+        if d:
+            out += ("" if d == 1 and unit else _SINO_DIGITS[d]) + unit
+    return out
+
+
+def spoken_ko(text: str) -> str:
+    """한국어 TTS에 넘기기 전에 숫자 읽기를 바로잡는다 (지금은 주문번호만)."""
+    return _ORDER_NUMBER.sub(lambda m: m.group(1) + sino_ko(int(m.group(2))) + m.group(3), text)
+
 # Whisper가 잡음·무음에서 자주 지어내는 문장 (공백·문장부호를 지운 소문자로 비교)
 HALLUCINATIONS = frozenset({
     "시청해주셔서감사합니다", "시청해주셔서고맙습니다", "구독과좋아요부탁드립니다", "구독과좋아요", "좋아요와구독부탁드립니다",
@@ -107,7 +129,10 @@ def load_hw3_config(cfg: dict[str, Any]) -> Any:
         "robot": {"host": cfg["robot"]["host"]},
         "asr": {"model": speech.get("asr_model") or None, "device": speech.get("asr_device") or None,
                 "compute_type": speech.get("asr_compute_type") or None},
-        "vad": {"silence_timeout_ms": float(speech.get("silence_timeout_ms", 800))},
+        # 짧은 대답("네"·"응"·"그래"·"좋아")을 살린다: HW3 기본 250 ms면 11/29 시연에서 알아들은 짧은 말이 0.26–0.35 s로
+        # 겨우 넘었고, "그래·좋아" 같은 대답은 그 밑이라 로그도 없이 버려졌다 (21:49 시연: 18–53 s 동안 대답이 하나도 안 잡힘)
+        "vad": {"silence_timeout_ms": float(speech.get("silence_timeout_ms", 800)),
+                "min_speech_ms": float(speech.get("vad_min_speech_ms", 150))},
     }
     hw3 = load_config([p for p in paths if p.is_file()], overrides)
     if hw3.tts.provider != "supertonic":  # 설정 파일이 없으면 HW3 기본값(Gemini)이 들어오므로 로컬 Supertonic으로 고정
@@ -362,6 +387,8 @@ class KioskSpeech:
         return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
 
     def _audio_for(self, text: str, lang: str) -> tuple[np.ndarray, int, bool]:
+        if lang == "ko":
+            text = spoken_ko(text)
         key = self._cache_key(text, lang)
         with self._cache_lock:
             hit = self._cache.get(key)

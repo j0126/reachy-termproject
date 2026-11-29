@@ -395,9 +395,9 @@ def test_screen_glance_turns_only_part_way_and_lasts_long_enough() -> None:
     full = math.degrees(p._points["screen"].yaw)
     assert 0.5 * full < yaw < 0.7 * full               # 화면 쪽으로 60%만 (얼굴이 카메라 화각 안에 남게)
     assert p._glance[1] - time.perf_counter() > 0.8   # 0.6 s를 요청해도 최소 1 s
-    p.glance("slot", 1.5)                              # 카드 슬롯 안내는 끝까지 본다
+    p.glance("slot", 1.5)                              # 카드 슬롯 안내도 70%만 (11/29 21:11: 끝까지 휙 돌면 어색)
     slot = p._target_state(time.perf_counter(), REST).head
-    assert math.degrees(slot.yaw) == pytest.approx(min(math.degrees(p._points["slot"].yaw), 45.0), abs=0.5)
+    assert math.degrees(slot.yaw) == pytest.approx(0.7 * math.degrees(p._points["slot"].yaw), abs=0.5)
     p.close()
 
 

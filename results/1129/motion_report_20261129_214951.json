@@ -1,0 +1,143 @@
+{
+ "folder": "logs/20261129_214951",
+ "commands": {
+  "n": 6024,
+  "span_s": 228.1,
+  "hz": 26.4,
+  "sources": {
+   "aha_recommend:expressive": 382,
+   "gaze": 5359,
+   "greeting:expressive": 151,
+   "success:expressive": 132
+  }
+ },
+ "measured": {
+  "joints": 11528,
+  "head": 11528
+ },
+ "stalls": [
+  {
+   "at": 7.0,
+   "gap_ms": 422,
+   "context": "출처=gaze"
+  },
+  {
+   "at": 6.7,
+   "gap_ms": 297,
+   "context": "출처=gaze"
+  },
+  {
+   "at": 233.45,
+   "gap_ms": 250,
+   "context": "출처=gaze 상태=IDLE"
+  },
+  {
+   "at": 4.78,
+   "gap_ms": 156,
+   "context": "출처=gaze"
+  },
+  {
+   "at": 9.91,
+   "gap_ms": 141,
+   "context": "출처=gaze 상태=GREET 자세=perk_up"
+  },
+  {
+   "at": 6.59,
+   "gap_ms": 109,
+   "context": "출처=gaze"
+  },
+  {
+   "at": 100.78,
+   "gap_ms": 109,
+   "context": "출처=gaze 상태=CART 자세=neutral 말=\"따뜻한 히비스커스 티 한 잔, 4,500원이\""
+  }
+ ],
+ "stall_count": 7,
+ "stall_ms_p99": 32.0,
+ "jumps": [],
+ "jump_count": 0,
+ "antenna_jitter": {
+  "windows": 205,
+  "head_still_deg_per_sample": 0.015,
+  "head_moving_deg_per_sample": 0.023,
+  "head_moving_share": 0.9
+ },
+ "tracking": {
+  "lag_ms": 210,
+  "deg_median": 4.13,
+  "deg_p95": 7.06,
+  "deg_max": 12.37,
+  "mm_p95": 4.24,
+  "episodes": [
+   {
+    "start": 69.2,
+    "end": 69.38,
+    "peak": 12.37,
+    "at": 69.23,
+    "context": "출처=gaze 상태=RECOMMEND 자세=neutral 말=\"히비스커스 티는 어떠세요? 카페인이 없고 덜\""
+   },
+   {
+    "start": 221.03,
+    "end": 221.17,
+    "peak": 12.28,
+    "at": 221.09,
+    "context": "출처=gaze 상태=PAY_REMOVE_CARD 자세=neutral 말=\"결제가 완료됐어요!\""
+   },
+   {
+    "start": 56.41,
+    "end": 56.48,
+    "peak": 11.97,
+    "at": 56.45,
+    "context": "출처=aha_recommend:expressive 상태=RECOMMEND 자세=neutral"
+   },
+   {
+    "start": 19.47,
+    "end": 19.66,
+    "peak": 11.5,
+    "at": 19.56,
+    "context": "출처=gaze 상태=MENU 힐끗보기=screen(1.8s 전) 자세=neutral 말=\"메뉴를 보여 드릴게요. 천천히 보시고 말씀하\""
+   },
+   {
+    "start": 163.11,
+    "end": 163.31,
+    "peak": 11.41,
+    "at": 163.25,
+    "context": "출처=gaze 상태=CART 힐끗보기=screen(1.3s 전)"
+   },
+   {
+    "start": 13.52,
+    "end": 13.72,
+    "peak": 10.63,
+    "at": 13.53,
+    "context": "출처=gaze 상태=GREET 자세=perk_up 말=\"안녕하세요! 주문 도와드릴까요?\""
+   },
+   {
+    "start": 98.53,
+    "end": 98.62,
+    "peak": 10.25,
+    "at": 98.58,
+    "context": "출처=gaze 상태=CART 힐끗보기=screen(1.7s 전) 자세=neutral 말=\"따뜻한 히비스커스 티 한 잔, 4,500원이\""
+   },
+   {
+    "start": 226.41,
+    "end": 233.8,
+    "peak": 9.89,
+    "at": 227.92,
+    "context": "출처=gaze 상태=DONE 말=\"주문번호는 6번이에요. 감사합니다!\""
+   }
+  ],
+  "episode_count": 56
+ },
+ "clearance_cmd": {
+  "min_mm": 6.3,
+  "p01_mm": 8.92,
+  "episodes": [],
+  "episode_count": 0
+ },
+ "clearance_meas": {
+  "min_mm": 5.54,
+  "p01_mm": 7.4,
+  "episodes": [],
+  "episode_count": 0
+ }
+}

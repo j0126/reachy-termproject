@@ -137,15 +137,21 @@ class RobotLink:
             return None
 
 
+def pixel_normalized(u: float, v: float, model: dict[str, Any]) -> tuple[float, float]:
+    """카메라 픽셀 (u, v) → 왜곡을 편 정규 좌표 (x 오른쪽, y 아래). atan을 하면 카메라 가운데에서 벗어난 각도."""
+    from reachy_mini.media.camera_utils import undistort_points
+
+    x_n, y_n = undistort_points(u, v, model["K"], model["D"])
+    return float(x_n), float(y_n)
+
+
 def pixel_ray_world(u: float, v: float, model: dict[str, Any], head_pose: np.ndarray) -> np.ndarray:
     """카메라 픽셀 (u, v) → 로봇 기준(월드) 방향 벡터.
 
     SDK `look_at_image_pose`와 같은 계산이지만 프레임을 받은 순간의 머리 자세를 쓴다. 이렇게 월드 방향으로
     바꿔 두면 머리가 움직이는 중에도 시선 목표가 흔들리지 않는다 (`look_at_world_pose(*ray)`로 바로 쓸 수 있음).
     """
-    from reachy_mini.media.camera_utils import undistort_points
-
-    x_n, y_n = undistort_points(u, v, model["K"], model["D"])
+    x_n, y_n = pixel_normalized(u, v, model)
     ray_cam = np.array([x_n, y_n, 1.0], dtype=np.float64)
     ray = (np.asarray(head_pose, dtype=np.float64) @ model["T_head_cam"])[:3, :3] @ ray_cam
     norm = float(np.linalg.norm(ray))

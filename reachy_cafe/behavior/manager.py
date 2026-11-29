@@ -54,6 +54,10 @@ class BehaviorManager:
         self._thinking = False  # 손님 말이 끝난 뒤 대답 전까지 '생각 중' 자세
         self._thinking_token: object | None = None
         self.thinking_max_s = float(cfg["timing"].get("thinking_max_s", 4.0))
+        # 대답이 이보다 빨리 오면 '생각' 자세를 보이지 않는다. 규칙 해석은 음성 인식(약 0.35 s) 뒤 바로 대답해서, 생각 자세
+        # (옆으로 8°·갸웃 반대쪽)가 0.35 s 만에 거둬지며 고개가 좌우로 움찔했다 (11/29 21:49 시연: 대답할 때마다).
+        # 정말 기다리게 되는 경우(LLM 해석 약 1-2 s)에만 보인다
+        self.thinking_delay_s = float(cfg["timing"].get("thinking_delay_s", 0.7))
         self.speech_end_t = 0.0  # 로봇이 마지막으로 말을 끝낸 시각 (무반응 시간은 여기서부터 센다)
         motion_cfg = cfg.get("motion", {})
         self.variant = motion_cfg.get("variant", "expressive")
@@ -178,9 +182,12 @@ class BehaviorManager:
         if not (self.features.get("backchannel") and self.features["motion"]) or self._attention == "away":
             return
         self._thinking = True
-        self.robot.posture("thinking")
         token = object()
         self._thinking_token = token
+
+        def show() -> None:
+            if self._thinking and self._thinking_token is token:
+                self.robot.posture("thinking")
 
         def restore() -> None:
             if self._thinking and self._thinking_token is token:
@@ -188,9 +195,15 @@ class BehaviorManager:
                 self.robot.posture(self._posture_target)
 
         try:
-            asyncio.get_running_loop().call_later(self.thinking_max_s, restore)
-        except RuntimeError:  # 이벤트 루프 밖(테스트): 되돌리기 예약 없이
-            pass
+            loop = asyncio.get_running_loop()
+        except RuntimeError:  # 이벤트 루프 밖(테스트): 바로 보이고 되돌리기 예약 없이
+            show()
+            return
+        if self.thinking_delay_s > 0:
+            loop.call_later(self.thinking_delay_s, show)
+        else:
+            show()
+        loop.call_later(max(self.thinking_max_s, self.thinking_delay_s), restore)
 
     def on_touch(self) -> None:
         """화면을 터치하면 로봇도 화면 쪽을 힐끗 본다 (터치를 로봇이 '본다'는 느낌)."""

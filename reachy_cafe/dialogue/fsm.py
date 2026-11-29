@@ -93,6 +93,7 @@ class Session:
     resume_state: S | None = None
     order_number: int | None = None
     fallback_pay: bool = False
+    cheered: bool = False  # 결제 성공(Success·띠링)을 이미 보여 줌: 카드 결제는 승인 순간, 화면 결제는 주문번호 때
     busy_notice_t: float = -math.inf
     explained_item: str | None = None
     candidates: list[str] = field(default_factory=list)       # 되묻기 창에 띄운 후보 ("첫 번째 걸로")
@@ -367,6 +368,8 @@ class InteractionManager:
         self._act("idle", screen="attract", data={}, clear_overlay=True, posture="neutral", gaze="wander",
                   led="off", plan="waiting", interrupt=True, notice="none", reset_captions=True)
         self.out.set_idle(True)
+        if self.served and self.human in HERE:
+            self._idle_presence(now)  # 주문번호를 받은 손님이 그대로 서 있으면 지루함 모션 대신 바라보기
 
     def _enter_greet(self, now: float, quiet: bool = False, **kw: Any) -> None:
         """손님이 오면 인사 모션(greeting: 고개 숙여 인사 + 안테나 손 흔들기)과 함께 인사말을 한다.
@@ -467,8 +470,13 @@ class InteractionManager:
                   posture="thinking", led="on", plan="processing")
 
     def _enter_pay_remove_card(self, now: float, **kw: Any) -> None:
-        self._act("remove_card", screen="payment", data=self._pay_data("remove"), say="remove_card",
-                  glance="slot", glance_hold_s=1.2, led="blink", posture="neutral", plan="remove_card")
+        # 승인되는 순간 Success(띠링) + "결제가 완료됐어요!", 그다음 슬롯 쪽을 보며 "카드를 빼 주세요". 실제 카드 단말기처럼
+        # 결제가 끝날 때 소리가 나야 자연스럽다 (11/29 21:11 시연: 예전에는 카드를 뺄 때 Success가 나왔다)
+        self._s().cheered = True
+        self._act("paid", motion="success", screen="payment", data=self._pay_data("remove"), say="paid",
+                  screen_first=True, led="blink", posture="neutral", plan="remove_card")
+        self._act("remove_card", say="take_card", glance="slot", glance_hold_s=1.2, interrupt=False,
+                  plan="remove_card")
 
     def _enter_done(self, now: float, **kw: Any) -> None:
         session = self._s()
@@ -478,7 +486,10 @@ class InteractionManager:
         self.log.log("order.done", number=number, total=session.cart.total(self.menu),
                      lines=[line.to_dict() for line in session.cart.lines],
                      duration_s=round(now - session.started, 2), lang=session.lang, dine=session.dine)
-        self._act("done", motion="success", screen="done",
+        # 카드 결제는 승인 때 이미 Success를 했다: 여기서는 끄덕이며 주문번호만. 화면 결제는 여기서 Success
+        cheer = not session.cheered
+        session.cheered = True
+        self._act("done", motion="success" if cheer else None, gesture=None if cheer else "nod", screen="done",
                   data={"number": number, "cart": session.cart.to_ui(self.menu), "dine": session.dine},
                   say="done", slots={"number": number}, led="off", posture="neutral",
                   plan="done", plan_slots={"number": number})
@@ -499,6 +510,10 @@ class InteractionManager:
             if state == ABSENT and self.invited:
                 self.invited = False
                 self._act("invite_end", gaze="wander", posture="neutral", clear_overlay=False)
+                self.out.set_idle(True)
+            if state == ABSENT and self.flags.pop("served_watch", False):
+                # 주문을 마친 손님이 떠났다: 다시 대기 (둘러보기·지루함 모션)
+                self._act("served_left", gaze="wander", posture="neutral", clear_overlay=False)
                 self.out.set_idle(True)
             self._idle_presence(now)
             return
@@ -1183,6 +1198,12 @@ class InteractionManager:
         방금 주문을 마친 손님(served)이 그대로 서 있으면 아무것도 하지 않는다 (예전에는 14초 뒤 다시 고개 숙여
         인사했고, 평가 시행 사이에도 생겼다). 그 손님이 떠나거나 새 사람이 다가오거나 터치·말이 오면 다시 반응한다."""
         if self.served:
+            if self.human in HERE and not self.flags.get("served_watch"):
+                # 주문을 마친 손님이 아직 앞에 있다(음료를 기다리는 등): 지루함 모션 없이 조용히 바라본다.
+                # 11/29 21:11: 주문번호를 받고 서 있는 손님 앞에서 20초 뒤 Boredom(둘러보다 축 처짐)이 나왔다
+                self.flags["served_watch"] = True
+                self.out.set_idle(False)
+                self._act("served_watch", gaze="user", posture="neutral", clear_overlay=False)
             return
         if self.human == AMBIGUOUS:
             self._enter(S.GREET, now)

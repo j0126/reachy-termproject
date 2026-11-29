@@ -21,10 +21,13 @@ def test_s1_full_order(h: Harness) -> None:
     assert h.state == "PAY_PROCESSING"
     h.advance(2.1)
     assert h.state == "PAY_REMOVE_CARD"
+    paid, take = h.out.acts[-2:]
+    assert paid.motion == "success" and paid.say == "paid"           # 승인 순간 Success·띠링 (11/29 21:11)
+    assert take.say == "take_card" and take.glance == "slot" and take.interrupt is False
     h.card("out")
     assert h.state == "DONE"
     done = h.out.last_say()
-    assert done.motion == "success" and done.slots == {"number": 1}
+    assert done.motion is None and done.gesture == "nod" and done.slots == {"number": 1}
     h.advance(8.1)
     assert h.state == "IDLE"
 

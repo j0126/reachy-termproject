@@ -60,6 +60,8 @@ FIXED: dict[str, dict[str, str]] = {
                    "en": "Please insert your card chip end first below, or tap the pay button on the screen."},
     "processing": {"ko": "결제 중이에요. 잠시만 기다려 주세요.", "en": "Processing your payment. One moment, please."},
     "remove_card": {"ko": "결제가 끝났어요. 카드를 빼 주세요.", "en": "Payment complete. Please take your card."},
+    "paid": {"ko": "결제가 완료됐어요!", "en": "Payment approved!"},
+    "take_card": {"ko": "카드를 빼 주세요.", "en": "Please take your card."},
     "forgot_card": {"ko": "카드를 잊지 마세요!", "en": "Don't forget your card!"},
     "not_payment_step": {"ko": "아직 결제 단계가 아니에요. 카드를 빼 주세요.",
                          "en": "We're not at payment yet. Please remove your card."},
