@@ -19,10 +19,11 @@ TAG_MAP = {
 
 @dataclass
 class Prefs:
-    caffeine: bool | None = None   # False = 카페인 없는 것
+    caffeine: bool | None = None   # False = 카페인 없는 것, True = 카페인 있는 것 ("카페인 있는 음료로", 11/30 23:44)
     sweet_max: int | None = None   # 당도 상한 (0–3)
     temp: str | None = None
     tags: set[str] = field(default_factory=set)
+    avoid: set[str] = field(default_factory=set)  # 빼 달라고 한 취향 ("상큼한 건 빼줘")
     updated_by: str | None = None  # 마지막으로 조건을 바꾼 피드백 (화면 표시용)
 
     def merge(self, raw: dict[str, Any]) -> None:
@@ -33,6 +34,9 @@ class Prefs:
         if raw.get("temp"):
             self.temp = raw["temp"]
         self.tags |= set(raw.get("tags", []))
+        avoid = set(raw.get("avoid", []))
+        self.tags -= avoid
+        self.avoid = (self.avoid - set(raw.get("tags", []))) | avoid
 
     def toggle(self, key: str) -> None:
         """화면의 취향 칩을 눌렀을 때."""
@@ -46,7 +50,8 @@ class Prefs:
             self.tags ^= {key}
 
     def is_empty(self) -> bool:
-        return self.caffeine is None and self.sweet_max is None and self.temp is None and not self.tags
+        return (self.caffeine is None and self.sweet_max is None and self.temp is None and not self.tags
+                and not self.avoid)
 
     def to_ui(self) -> dict[str, Any]:
         return {
@@ -85,11 +90,18 @@ class Recommender:
                 continue
             if prefs.caffeine is False and item.caffeine:
                 continue
+            if prefs.caffeine is True and not item.caffeine:
+                continue
             if prefs.sweet_max is not None and item.sweetness > prefs.sweet_max:
                 continue
             if prefs.temp and prefs.temp not in item.temps:
                 continue
             score = item.popularity + 0.25 * len(wanted & set(item.tags))
+            avoided: set[str] = set()
+            for tag in prefs.avoid:
+                avoided |= TAG_MAP.get(tag, {tag})
+            if avoided & set(item.tags):
+                score -= 2.0  # 빼 달라고 한 취향: 다른 메뉴가 없을 때만 고른다
             if favored_temp and favored_temp in item.temps and len(item.temps) == 1:
                 score += 0.3   # 그 온도로만 나오는 메뉴 (캐모마일=따뜻, 딸기 라떼=아이스)
             elif favored_temp and favored_temp in item.temps:

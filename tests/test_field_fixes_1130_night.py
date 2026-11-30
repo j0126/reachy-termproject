@@ -469,3 +469,53 @@ def test_yes_no_questions_use_a_yes_no_hint() -> None:
     s.asr, s.prompts, s.prompt_mode = SimpleNamespace(cfg=Cfg()), {"ko": "카페 주문: 아메리카노, 바닐라 라떼"}, "yesno"
     s._configure_asr("ko")
     assert s.asr.cfg.initial_prompt == YESNO_PROMPTS["ko"] and "바닐라" not in s.asr.cfg.initial_prompt
+
+
+# ---- 11/30 23:44: 추천이 엉킴 (같은 자몽 허니 티만 계속) ------------------------------------------------------
+def test_negated_preferences_are_avoided(nlu: NLU) -> None:
+    assert nlu.parse("그냥 따뜻한 게 좋지, 상큼한 건 빼줘.", "recommend").prefs == {"temp": "hot", "avoid": ["refreshing"]}
+    assert nlu.parse("아니, 상큼한 거 말고.", "recommend").prefs == {"avoid": ["refreshing"]}
+    assert nlu.parse("상큼하고 시원한 거.", "recommend").prefs == {"temp": "ice", "tags": ["refreshing"]}
+    assert nlu.parse("카페인이 있는 걸로.", "recommend").prefs == {"caffeine": True}
+    assert nlu.parse("아니, 메뉴로 나가자.", "recommend").name == "to_menu"
+
+
+def _rec_flow(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("추천해줘.")
+    h.say("상큼하고 시원한 거.")
+    assert h.fsm.session.rec_item == "honey_grapefruit_tea"
+
+
+def test_asking_from_the_cart_for_another_warm_drink_does_not_repeat_the_cart_item(h: Harness) -> None:
+    _rec_flow(h)
+    h.say("좋아요.")
+    h.say("큰 걸로요.")
+    assert h.state == "CART"
+    h.say("다른 따뜻한 음료 하나 추천해줘.")                 # 예전: 담긴 자몽 허니 티를 또 추천 ('상큼한'이 남아서)
+    item = h.fsm.menu.get(h.fsm.session.rec_item)
+    assert item is not None and item.id != "honey_grapefruit_tea" and "hot" in item.temps
+    assert "refreshing" not in h.fsm.session.prefs.tags
+
+
+def test_no_plus_another_preference_moves_off_the_current_drink(h: Harness) -> None:
+    _rec_flow(h)
+    h.say("아니, 상큼한 거 말고.")                            # 예전: "자몽 허니 티는 따뜻하게도 드릴 수 있어요" ×3
+    item = h.fsm.menu.get(h.fsm.session.rec_item)
+    assert item is not None and "refreshing" not in item.tags and "fruity" not in item.tags
+    assert "recommend_same" not in h.out.says()
+
+
+def test_wanting_caffeine_recommends_a_caffeinated_drink(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("추천해 줘")
+    h.say("카페인 없는 거")
+    h.say("아니 그냥 이거 말고 카페인 있는 음료로 추천해줘.")
+    item = h.fsm.menu.get(h.fsm.session.rec_item)
+    assert item is not None and item.caffeine                 # 예전: 캐모마일 티 (카페인 없음이 남아서)
+
+
+def test_lets_go_to_the_menu_goes_to_the_menu(h: Harness) -> None:
+    _rec_flow(h)
+    h.say("아니, 메뉴로 나가자.")                             # 예전: 히비스커스 티를 또 추천
+    assert h.state == "MENU" and h.out.last_say().say == "menu_ok"
