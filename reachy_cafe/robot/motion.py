@@ -49,6 +49,13 @@ POSTURES: dict[str, tuple[Pose6, tuple[float, float]]] = {
 # 길이 (s)는 behavior/motion_catalog.py의 GESTURE_S 하나만 쓴다. approve = 메뉴를 고르면 '좋아요' (끄덕임 + 안테나를 잠깐 세움)
 GESTURES = GESTURE_S
 NOD_PITCH_DEG = 12.0      # 11/30: 8°는 실제 로봇에서 3–4°만 움직였다
+# 대기 중 '지루함' 자세 (idle_style = "bored"): 아무도 없이 지루해지면 고개가 조금 숙고 안테나가 처지며, 가끔 천천히 한숨
+BORED_PITCH = math.radians(10.0)
+BORED_Z = -0.003
+BORED_ANT = (-0.45, 0.45)        # 둘 다 처짐 (+right / -left = 세우기의 반대)
+SIGH_PITCH = math.radians(4.0)
+SIGH_Z = -0.004
+SIGH_EVERY_S, SIGH_LEN_S = 12.0, 3.0
 APPROVE_PITCH_DEG = 10.0
 
 # 시선 레이어가 보내는 최종 자세의 범위. HW4 safety/policy.py(roll·pitch 40°, 상대 yaw 60°, x -15..25 mm,
@@ -199,6 +206,18 @@ class MotionPlayer(MotionService):
         super().__init__(backend, library=library, rate_hz=50.0, transition_caps=caps)
         self.gaze_rate_hz = float(cfg.get("gaze_rate_hz", 50.0))
         self.max_speed = math.radians(float(cfg.get("gaze_max_speed_dps", 120.0)))
+        # 대기 중 지루함 (11/30 20:13): HW4 Boredom 클립은 움직이고 멈추기를 되풀이해(동작마다 0.2–0.9 s 멈춤) 뚝뚝 끊겨
+        # 보였고, 앞 4 s가 좌우를 둘러보는 동작이라 지루하다기보다 뭔가를 찾는 것 같았다. 사람이 와서 잘리면 고개가 0.2 s 만에
+        # 24° 튀었다 → 클립 대신 자세로 천천히: 고개가 조금 숙고 안테나가 처지며 둘러보기가 작아지고, 가끔 한숨. 사람이 오면
+        # 부드럽게 풀린다 (그 대비가 '반가워요'로 읽힌다). "clip"이면 예전처럼 HW4 Boredom
+        self.idle_style = str(cfg.get("idle_style", "bored"))
+        self.bored_in_s = float(cfg.get("bored_in_s", 2.5))
+        self.bored_out_s = float(cfg.get("bored_out_s", 0.6))
+        self._bored_since: float | None = None
+        self._bored_out: tuple[float, float] | None = None  # (풀리기 시작한 시각, 그때의 세기)
+        # 감정 모션이 끝나거나 잘린 뒤 시선 레이어가 이어받을 때 처음 resume_ease_s 동안은 천천히 (예전: 120°/s로 휙)
+        self.resume_ease_s = float(cfg.get("resume_ease_s", 1.0))
+        self._resume_t = -1e9
         self.smoothing = float(cfg.get("gaze_smoothing", 0.25))
         self.yaw_limit = math.radians(float(cfg.get("gaze_yaw_limit_deg", 45.0)))
         self.pitch_limit = math.radians(float(cfg.get("gaze_pitch_limit_deg", 25.0)))
@@ -299,11 +318,51 @@ class MotionPlayer(MotionService):
                 self._gesture = (name, time.perf_counter())
 
     def cancel_idle_motion(self) -> None:
-        """사람이 나타나면 돌고 있던 Boredom(IDLE 우선순위)을 바로 멈춘다."""
+        """사람이 나타나면 지루함을 멈춘다: 자세면 부드럽게 풀고, 클립(IDLE 우선순위)이면 멈춘다."""
         with self._cond:
             self._idle = None
             if self._current is not None and self._current.priority == Priority.IDLE:
                 self._current._cancel.set()
+        self._end_bored()
+
+    # ---- 대기 중 지루함 자세 -----------------------------------------------------------------
+    def _notify(self, kind: str) -> None:
+        """모션 핸들 없는 알림 (기록용): robot.motion_<kind>."""
+        event = {"kind": kind, "key": "bored", "id": -1, "t": time.perf_counter()}
+        with self._cond:
+            listeners = list(self._listeners)
+        for fn in listeners:
+            try:
+                fn(event)
+            except Exception:  # noqa: BLE001
+                log.exception("motion event listener failed")
+
+    def _start_bored(self) -> None:
+        if self._bored_since is None:
+            self._bored_since = time.perf_counter()
+            self._bored_out = None
+            self._notify("bored_start")
+
+    def _end_bored(self) -> None:
+        if self._bored_since is not None:
+            now = time.perf_counter()
+            self._bored_out = (now, self._bored_weight(now))
+            self._bored_since = None
+            self._notify("bored_end")
+
+    def _bored_weight(self, now: float) -> float:
+        """지루함 자세의 세기 0–1: bored_in_s에 걸쳐 천천히 들어가고, 풀릴 때는 bored_out_s 만에."""
+        if self._bored_since is not None:
+            k = min(1.0, max(0.0, (now - self._bored_since) / max(self.bored_in_s, 1e-3)))
+            return k * k * (3.0 - 2.0 * k)
+        if self._bored_out is not None:
+            t0, w0 = self._bored_out
+            k = min(1.0, max(0.0, (now - t0) / max(self.bored_out_s, 1e-3)))
+            if k >= 1.0:
+                self._bored_out = None
+                return 0.0
+            return w0 * (1.0 - k * k * (3.0 - 2.0 * k))
+        return 0.0
 
     def park(self) -> Any:
         """끝낼 때: 모션을 멈추고 REST로 (HW4 검사를 거친 전이), 그 뒤에도 시선 레이어가 REST를 유지한다.
@@ -312,6 +371,7 @@ class MotionPlayer(MotionService):
         (MuJoCo 시뮬 점검에서 발견, tools/sim_check.py rest 단계).
         """
         self.clear_idle()
+        self._end_bored()
         self.set_posture("neutral")
         self.set_gaze("rest")
         return self.stop(blend_to_rest=True)
@@ -387,8 +447,11 @@ class MotionPlayer(MotionService):
                     self._lost_since = None  # 감정 모션 동안은 시선 레이어가 쉰다: 그 시간을 '얼굴을 놓친 시간'으로 세지 않음
                 elif (self._idle is not None and not self._prep_queue
                       and time.monotonic() - self._last_activity >= self._idle[2]):
-                    idle_play = (self._idle[0], self._idle[1])
-                    self._last_activity = time.monotonic()
+                    if self.idle_style == "bored":
+                        self._start_bored()  # 클립 대신 자세 (한 번 시작하면 사람이 올 때까지 유지)
+                    else:
+                        idle_play = (self._idle[0], self._idle[1])
+                        self._last_activity = time.monotonic()
             if h is None:
                 if idle_play is not None:
                     self.play(idle_play[0], idle_play[1], priority=Priority.IDLE)
@@ -450,6 +513,7 @@ class MotionPlayer(MotionService):
         finally:
             if recorder is not None:
                 recorder.source = "gaze"
+            self._resume_t = time.perf_counter()  # 이제 시선 레이어가 이어받는다: 처음엔 천천히
         h.result = result
         self.last_result = result
         if result.last_sample is not None:
@@ -561,9 +625,11 @@ class MotionPlayer(MotionService):
         elif target == "wander":
             if self._wander_t0 is None:
                 self._wander_t0 = now
-            # 손님이 사라진 쪽부터 둘러본다 (예전: 시각에 따라 아무 쪽이나. 11/29 21:11에는 왼쪽으로 나간 손님을 오른쪽부터 찾았다)
+            # 손님이 사라진 쪽부터 둘러본다 (예전: 시각에 따라 아무 쪽이나. 11/29 21:11에는 왼쪽으로 나간 손님을 오른쪽부터 찾았다).
+            # 지루해지면 둘러보는 폭이 절반으로 (기운 없이 느릿느릿)
             t = now - self._wander_t0
-            head = Pose6.from_deg_mm(yaw_deg=self._exit_side * 18.0 * math.sin(2 * math.pi * t / 14.0),
+            amp = 18.0 * (1.0 - 0.5 * self._bored_weight(now))
+            head = Pose6.from_deg_mm(yaw_deg=self._exit_side * amp * math.sin(2 * math.pi * t / 14.0),
                                      pitch_deg=-2.0 + 2.0 * math.sin(2 * math.pi * t / 9.0))
         if target != "wander":
             self._wander_t0 = None
@@ -608,6 +674,15 @@ class MotionPlayer(MotionService):
         pitch = max(-self.pitch_limit, min(self.pitch_limit, base[1]))
         self._base = (yaw, pitch)
         offset, ant_offset = posture
+        wb = self._bored_weight(now)
+        if wb > 0.0:
+            since = self._bored_since
+            ts = (now - since) if since is not None else 0.0
+            phase = ts % SIGH_EVERY_S
+            sigh = math.sin(math.pi * phase / SIGH_LEN_S) if ts >= 6.0 and phase < SIGH_LEN_S else 0.0  # 가끔 한숨
+            offset = Pose6(x=offset.x, y=offset.y, z=offset.z + wb * (BORED_Z + SIGH_Z * sigh), roll=offset.roll,
+                           pitch=offset.pitch + wb * (BORED_PITCH + SIGH_PITCH * sigh), yaw=offset.yaw)
+            ant_offset = (ant_offset[0] + wb * BORED_ANT[0], ant_offset[1] + wb * BORED_ANT[1])
         g_head = Pose6()
         g_ant = (0.0, 0.0)
         if gesture is not None:
@@ -654,11 +729,14 @@ class MotionPlayer(MotionService):
     def _approach(self, cur: RobotState, tgt: RobotState, dt: float) -> RobotState:
         c, g = cur.head.as_array(), tgt.head.as_array()
         step = self.smoothing * (g - c)
-        max_ang, max_lin = self.max_speed * dt, 0.05 * dt
+        # 감정 모션이 끝나거나 잘린 직후: 30% 속도에서 resume_ease_s에 걸쳐 원래 속도로 (11/30: 잘린 지루함 뒤 0.2 s에 24° 튐)
+        ease = min(1.0, (time.perf_counter() - self._resume_t) / max(self.resume_ease_s, 1e-3))
+        scale = 0.3 + 0.7 * ease
+        max_ang, max_lin = self.max_speed * scale * dt, 0.05 * scale * dt
         step[3:] = np.clip(step[3:], -max_ang, max_ang)
         step[:3] = np.clip(step[:3], -max_lin, max_lin)
         head = Pose6.from_array(c + step)
-        max_ant = 3.0 * dt
+        max_ant = 3.0 * scale * dt
         antennas = tuple(a + max(-max_ant, min(max_ant, self.smoothing * 2.0 * (b - a)))
                          for a, b in zip(cur.antennas, tgt.antennas))
         if self.body_follow > 0.0:

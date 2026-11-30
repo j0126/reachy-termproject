@@ -49,7 +49,7 @@ THINK_ASYM_DEG = 30.0       # 생각 자세의 안테나 좌우 차이 (03:16: 2
 RESPONSE_P90_S = {"rule": 1.0, "llm": 2.5}   # 손님 말이 끝나고 첫 반응(말·끄덕임)까지
 SYNC_LABELS = {"aha_recommend": "present", "failure": "slump", "success": "nod-down", "greeting": "bow"}
 BREAKS = {"robot.glance", "robot.gesture", "robot.motion_started", "robot.posture", "joint_attention", "touch",
-          "robot.motion_stop"}
+          "robot.motion_stop", "robot.motion_bored_end"}   # bored_end: 대기 중 지루함 자세가 풀리며 고개가 든다
 
 
 # ---- 기록 읽기 ----------------------------------------------------------------------------------------
@@ -301,6 +301,7 @@ def check_gain(run: Run) -> Check:
     # 끄덕임(아래→위)·자세 바꿈(생각 자세 옆으로 8° → 되돌림)도 '오감'처럼 보인다: 다시 겨눔만 센다
     busy += [(e["t"] - 0.2, e["t"] + GESTURE_S.get(e.get("gesture", ""), 0.9) + 0.4) for e in run.of("robot.gesture")]
     busy += [(e["t"] - 0.2, e["t"] + 1.2) for e in run.of("robot.posture")]
+    busy += [(e["t"], e["t"] + 1.0) for e in run.of("robot.motion_bored_end")]   # 지루함이 풀리며 고개를 드는 것
     g = run.cmd["gaze"]
     t = run.cmd["t"][g]
     gains: list[float] = []

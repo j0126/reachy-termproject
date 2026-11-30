@@ -148,14 +148,14 @@ MuJoCo 시뮬 daemon을 127.0.0.1에 띄워 실제 SDK 경로(명령 전송·상
 | `reachy_cafe/llm_server.py` | 로컬 LLM 서버(llama.cpp + Gemma 4 E4B) 실행. 키오스크가 자동으로 띄우거나 시작 스크립트 `llm` |
 | `tools/` | 데스크톱 사전 점검(`preflight.py`), 실제 로봇 연결 점검·배치 보정(`spike_connection.py`), MuJoCo 시뮬 점검(`sim_check.py`), 인사 모션 시뮬 영상(`greeting_video.py`, HW4 가상환경으로 실행), 데스크톱 묶음(`make_bundle.py`), 평가 로그 집계(`analyze_logs.py`), 모션 기록 분석(`motion_replay.py`), 자동 모션 검수(`motion_audit.py`), LLM 보조 해석 평가(`llm_eval.py`), 측정 도우미(`robot_measure.py`) |
 | `results/` | 만든 결과물: 인사 모션 시뮬 영상(`videos/`), 화면 캡처(`gui/`), 11/29 실제 로봇 시연 모션 지표·LLM 평가(`1129/`). 데스크톱 묶음에는 넣지 않음 |
-| `docs/` | 보고서·발표 안내(`report_guide.md`), 데모 영상 콘티(`demo_video.md`), 상황별 행동 표(`motion_map.md`), 모션 검수 방법(`motion_review.md`), 두뇌 PC 준비(`desktop_check.md`), 평가 절차(`evaluation_protocol.md`) |
+| `docs/` | 보고서·발표 안내(`report_guide.md`), 데모 영상 콘티(`demo_video.md`)·촬영 대본(`demo_script.md`), 상황별 행동 표(`motion_map.md`), 모션 검수 방법(`motion_review.md`), 두뇌 PC 준비(`desktop_check.md`), 평가 절차(`evaluation_protocol.md`) |
 | `reachy_cafe/kiosk_server/` | FastAPI + WebSocket (`/ws/ui`, `/ws/device`, `/ws/operator`) |
 | `kiosk_ui/` | 키오스크 화면(`index.html`, `app.js`, `style.css`), 오퍼레이터 패널(`operator.html`, `operator.js`), 청중 화면(`stage.html`, `stage.js`) |
 | `pi_agent/` | Pi 4 카드 슬롯 에이전트, 키오스크 자동 실행, 설치 스크립트 |
 | `config/` | `default.toml`(데스크톱·로봇 기준), `dev_laptop.toml`(mock), `sim.toml`(MuJoCo 시뮬 로봇), `menu.json`, `calibration.toml`(데스크톱에서 잰 보정 값, 생기면) |
 | `start_windows.bat`, `start_mac.command`, `start_linux.sh` | OS별 시작 스크립트 (메뉴 / 명령: setup preflight spike calibrate kiosk mock sim test) |
 | `scripts/` | 리눅스 GStreamer webrtc 플러그인 준비(`linux_gstreamer_webrtc.sh`) |
-| `tests/` | NLU·추천·문장·사람 상태·FSM 시나리오(S1–S3, 실패 F1–F7)·자연스러움과 직원 안내(`test_naturalness.py`)·행동 타이밍·인사 모션(`test_greeting.py`)·앱 라우팅(`test_app.py`)·화면 파일 캐시(`test_server.py`)·원격 음성 인식과 CPU 대비책(`test_remote_asr.py`)·Pi 카드 에이전트의 켜진 직후 가짜 '카드 넣음' 방지(`test_card_agent.py`)·로봇 연결 순서(`test_connection.py`)·평가 집계·11/29 실제 로봇 시연 뒤 수정(`test_field_fixes_1129.py`)·의도가 읽히는 행동(`test_hri_cues.py`)·머리-몸통 간격(`test_head_body_clearance.py`, MuJoCo)·LLM 보조 해석(`test_llm_nlu.py`)·모션 기록(`test_motion_record.py`)·21:11 시연 뒤 수정(`test_field_fixes_1129_night.py`)·11/30 영어 시연 뒤 수정(`test_field_fixes_1130.py`)·11/30 모션 분석 뒤 수정(`test_hri_motion_1130.py`)·자동 모션 검수(`test_motion_audit.py`) 테스트 (11/30 기준 523개) |
+| `tests/` | NLU·추천·문장·사람 상태·FSM 시나리오(S1–S3, 실패 F1–F7)·자연스러움과 직원 안내(`test_naturalness.py`)·행동 타이밍·인사 모션(`test_greeting.py`)·앱 라우팅(`test_app.py`)·화면 파일 캐시(`test_server.py`)·원격 음성 인식과 CPU 대비책(`test_remote_asr.py`)·Pi 카드 에이전트의 켜진 직후 가짜 '카드 넣음' 방지(`test_card_agent.py`)·로봇 연결 순서(`test_connection.py`)·평가 집계·11/29 실제 로봇 시연 뒤 수정(`test_field_fixes_1129.py`)·의도가 읽히는 행동(`test_hri_cues.py`)·머리-몸통 간격(`test_head_body_clearance.py`, MuJoCo)·LLM 보조 해석(`test_llm_nlu.py`)·모션 기록(`test_motion_record.py`)·21:11 시연 뒤 수정(`test_field_fixes_1129_night.py`)·11/30 영어 시연 뒤 수정(`test_field_fixes_1130.py`)·11/30 모션 분석 뒤 수정(`test_hri_motion_1130.py`)·자동 모션 검수(`test_motion_audit.py`) 테스트 (11/30 기준 527개) |
 | `logs/` | 실행마다 `events.jsonl`(대화·상태·행동 이벤트), `speech_events.jsonl`, 실제 로봇이면 `motion_cmd.csv`·`motion_meas.csv`·`llm_server.log`. git에 올리지 않음 (보고서용 수치는 `results/`로 옮김) |
 
 ## 평가 (참가자 10명)

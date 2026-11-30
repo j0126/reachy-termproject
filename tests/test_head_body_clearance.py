@@ -105,3 +105,20 @@ def test_default_gaze_keeps_hw4_motion_clearance(sim):
     results = [(sim.clearance_mm(s), name) for name, s in targets(motion)]
     worst = min(results)
     assert worst[0] >= HW4_MOTION_FLOOR_MM, results
+
+
+def test_bored_idle_posture_keeps_clearance(sim):
+    """대기 중 지루함 자세(고개 10° 숙임 + 한숨 4°·4 mm)를 둘러보기 양 끝에서, 한숨이 가장 깊을 때 잰다."""
+    rob = load_config(env={})["robot"]
+    motion = load_config(env={})["motion"]
+    player = MotionPlayer(MockBackend(structure="robot"), motion_cfg=motion,
+                          screen_point=rob["screen_point"], slot_point=rob["slot_point"])
+    player.set_gaze("wander")
+    results = []
+    for quarter in (3.5, 10.5):                         # 둘러보기 14 s 주기의 양 끝
+        now = time.perf_counter()
+        player._wander_t0 = now - quarter
+        player._bored_since = now - 7.5                  # 한숨(6 s 뒤 12 s마다 3 s)이 가장 깊은 때
+        state = player.guard.project(clamp_state(player._target_state(now, REST)))
+        results.append((sim.clearance_mm(state), quarter))
+    assert min(results)[0] >= HW4_MOTION_FLOOR_MM, results
