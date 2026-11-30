@@ -1,0 +1,13 @@
+{
+  "_about": "E2 시행자가 카드와 다른 옵션·메뉴를 말한 시행의 실제 주문 (같은 과제 구조 안에서). tools/analyze_logs.py --spoken 이 카드 대신 이 주문과 비교한다. 받아쓰기(speech.utterance)를 보고 정했다. 키 = 실행 폴더#세션 번호. 값이 문자열이면 그 시행은 빼고 따로 센다.",
+  "20261201_012725#22": {"note": "E2-4 카드 아이스 레귤러, 시행자 '카페모카 따뜻한 거 큰 거 하나 주세요'",
+                         "lines": [{"item": "cafe_mocha", "qty": 1, "temp": "hot", "size": "large"}]},
+  "20261201_012725#24": {"note": "E2-2 카드 레귤러, 시행자 사이즈 질문에 '라지'",
+                         "lines": [{"item": "latte", "qty": 1, "temp": "hot", "size": "large"}]},
+  "20261201_012725#25": {"note": "E2-1 카드 라지, 시행자 사이즈 질문에 '작은 거'",
+                         "lines": [{"item": "americano", "qty": 1, "temp": "ice", "size": "regular"}]},
+  "20261201_012725#26": {"note": "E2-4 카드 아이스 레귤러, 시행자 '카페모카 따뜻한거 라지로 주세요'",
+                         "lines": [{"item": "cafe_mocha", "qty": 1, "temp": "hot", "size": "large"}]},
+  "20261201_012725#29": {"note": "E2-1 카드 라지, 시행자 '아이스 아메리카노 레귤러 사이즈 한잔 줘'",
+                         "lines": [{"item": "americano", "qty": 1, "temp": "ice", "size": "regular"}]}
+}

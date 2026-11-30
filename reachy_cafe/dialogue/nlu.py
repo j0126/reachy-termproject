@@ -25,8 +25,22 @@ _HANGUL = re.compile(r"[가-힣]")
 _PUNCT = re.compile(r"[\"'“”‘’.,!?~…·:;()\[\]{}]")
 
 
+# Whisper가 받아 적는 표기를 메뉴·옵션 표기로 맞춘다. 12/1 E2(여러 메뉴 한 문장) 5번 중 3번 실패:
+# "카페라테"(표준 표기)·"바니라라테"를 카페라떼·바닐라 라떼로 못 나눠 바닐라 라떼 두 잔이 담겼고, "2장과"·"1장"의 수량과
+# "레글러"·"레길러"(빨리 말한 레귤러)를 못 읽어 다시 물었다. "장"은 수량 말 바로 뒤일 때만 잔으로 ("포장", "네 장바구니"는 그대로)
+_SPELLING = [
+    (re.compile(r"라테"), "라떼"),
+    (re.compile(r"바니라"), "바닐라"),
+    (re.compile(r"레글러|레길러|레걸러|래글러"), "레귤러"),
+    (re.compile(r"(?<![가-힣])(한|두|세|네|다섯|[1-9])(\s?)장(?=$|[^가-힣]|과|와|이랑|랑|하고|에|이요|요|만|씩|으로|로|주|더)"),
+     r"\1\2잔"),
+]
+
+
 def normalize(text: str) -> str:
     text = _PUNCT.sub(" ", text.lower())
+    for pattern, repl in _SPELLING:
+        text = pattern.sub(repl, text)
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -775,6 +789,12 @@ class NLU:
         mentions = self._mentions(comp, norm.split())
         negated = self._negated(norm, comp, mentions)
         distinct = list(dict.fromkeys(m[2] for m in mentions))
+        # 이름을 못 알아들은 메뉴의 수량: "카페르테 아이스 레귤러 2잔과 바닐라 라떼 따뜻한 라지 1잔"(12/1 E2, Whisper가 카페라테를
+        # 잘못 적음)은 수량이 둘인데 첫 수량이 알아들은 메뉴 이름보다 앞에 있다. 예전에는 그 2잔까지 바닐라 라떼로 담았고 손님은
+        # 확인에서 "네"라고 해 버렸다 → 짐작하지 않고 다시 묻는다 (규칙이 못 알아들은 말이라 LLM도 본다)
+        qty_marks = list(_KO_QTY_RE.finditer(comp))
+        if mentions and not negated and len(qty_marks) >= 2 and qty_marks[0].start() < min(m[0] for m in mentions):
+            return make("unknown")
         if (not negated and len(distinct) >= 2 and ("?" in text or _has(norm, comp, _QUESTION))
                 and not self.order_cue(text)):
             # "딸기랑 바닐라 중에 뭐가 나아요?": 주문이 아니라 둘 중 추천해 달라는 질문

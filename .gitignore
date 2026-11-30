@@ -11,6 +11,7 @@ models/*.task
 assets/tts_cache/
 .env
 pi_agent/kiosk.env
+pi_agent/brain_host.last*
 dist/
 # 이 PC 전용 Claude Code 설정(로컬 경로가 들어 있음)
 .claude/

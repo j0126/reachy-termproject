@@ -1,0 +1,29 @@
+﻿file,session,participant,condition,trial_condition,condition_mismatch,task,lang,outcome,duration_s,utterances,touches,assisted,repairs,bargeins,pauses,help_offers,seek_help,recommendations,rejections,explains,card_insert_s,card_retries,wrong_step_cards,sold_out_recovery_s,repair_recovery_s,median_asr_s,median_reply_s,staff_calls,staff_reasons,total_won,items,llm,order,goal_source,goal_match,card_match,e2_result,e2_path,turns_to_pay,extra_turns,e2_note
+20261201_012725,3,s1,B,B,False,T1,ko,abandoned,6.62,0,0,0,0,0,0,0,0,0,0,0,,0,0,,,,,0,,,,on,,,,,,,0,,
+20261201_012725,4,s1,B,B,False,T1,ko,done,17.58,2,0,0,0,0,0,0,0,0,0,0,3.81,0,0,,,0.43,0.03,0,,4500,1,on,americano×1 ice large,,,,,,2,,
+20261201_012725,5,s1,B,B,False,T1,ko,done,34.92,3,0,0,0,1,1,0,0,0,0,0,3.45,0,0,,,0.35,0.02,0,,4500,1,on,americano×1 ice large,,,,,,3,,
+20261201_012725,6,s1,B,B,False,E2-1,ko,done,23.78,2,0,0,0,0,0,0,0,0,0,0,4.09,0,0,,,0.37,0.01,0,,4500,1,on,americano×1 ice large,card,True,True,success,first_try,2,0,
+20261201_012725,7,s1,B,B,False,E2-3,ko,done,48.69,4,0,0,0,1,0,0,1,0,0,0,2.33,0,0,,,0.42,0.01,0,,14500,2,on,latte×2 ice regular; vanilla_latte×1 hot large,card,True,True,success,recovered,4,2,
+20261201_012725,8,s1,B,B,False,E2-2,ko,done,34.36,4,0,0,0,0,0,0,0,0,0,0,2.84,0,0,,,0.36,0.01,0,,4500,1,on,latte×1 hot regular,card,True,True,success,first_try,4,0,
+20261201_012725,9,s1,B,B,False,E2-6,ko,done,36.53,4,0,0,0,1,0,0,0,0,0,0,3.27,0,0,,,0.37,0.0,0,,12000,1,on,americano×3 ice regular,card,True,True,success,recovered,4,1,
+20261201_012725,10,s1,B,B,False,E2-4,ko,done,34.48,3,0,0,0,0,0,0,0,0,0,0,3.7,0,0,11.81,,0.39,0.64,0,,5000,1,on,cafe_mocha×1 ice regular,card,True,True,success,first_try,3,0,
+20261201_012725,11,s1,B,B,False,E2-3,ko,done,56.11,3,0,0,0,0,0,0,2,0,0,0,2.44,0,0,,,0.51,0.02,0,,15500,2,on,vanilla_latte×2 ice regular; vanilla_latte×1 hot large,card,False,False,fail,,3,1,
+20261201_012725,12,s1,B,B,False,E2-6,ko,done,30.55,3,0,0,0,0,0,0,0,0,0,0,3.7,0,0,,,0.36,0.0,0,,12000,1,on,americano×3 ice regular,card,True,True,success,first_try,3,0,
+20261201_012725,13,s1,B,B,False,E2-1,ko,done,27.59,3,0,0,0,0,0,0,0,0,0,0,1.92,0,0,,,0.4,0.02,0,,4500,1,on,americano×1 ice large,card,True,True,success,recovered,3,1,
+20261201_012725,14,s1,B,B,False,E2-4,ko,done,35.84,3,0,0,0,0,0,0,0,0,0,0,1.5,0,0,11.67,,0.39,0.66,0,,5000,1,on,vanilla_latte×1 ice regular,card,True,True,success,first_try,3,0,
+20261201_012725,15,s1,B,B,False,E2-2,ko,done,39.92,6,0,0,1,0,0,0,0,0,0,0,2.59,0,0,,10.73,0.35,0.01,0,,4500,1,on,latte×1 hot regular,card,True,True,success,recovered,6,2,
+20261201_012725,16,s1,B,B,False,E2-2,ko,done,33.56,4,0,0,0,0,0,0,0,0,0,0,5.06,0,0,,,0.36,0.0,0,,4500,1,on,latte×1 hot regular,card,True,True,success,first_try,4,0,
+20261201_012725,17,s1,B,B,False,E2-1,ko,done,25.19,2,0,0,0,0,0,0,0,0,0,0,3.06,0,0,,,0.38,0.0,0,,4500,1,on,americano×1 ice large,card,True,True,success,first_try,2,0,
+20261201_012725,18,s1,B,B,False,E2-4,ko,done,41.02,4,0,0,0,0,0,0,0,0,0,0,2.66,0,0,10.88,,0.38,0.34,0,,5000,1,on,vanilla_latte×1 ice regular,card,True,True,success,recovered,4,1,
+20261201_012725,19,s1,B,B,False,E2-3,ko,done,54.91,3,0,0,0,0,0,0,1,0,0,0,2.45,0,0,,,0.47,0.0,0,,19500,3,on,latte×2 ice regular; latte×1 hot large; vanilla_latte×1 hot large,card,False,False,fail,,3,1,
+20261201_012725,20,s1,B,B,False,E2-6,ko,done,33.56,3,0,0,0,0,0,0,0,0,0,0,4.38,0,0,,,0.36,0.0,0,,12000,1,on,americano×3 ice regular,card,True,True,success,first_try,3,0,
+20261201_012725,21,s1,B,B,False,E2-6,ko,done,34.61,4,0,0,0,0,0,0,0,0,0,0,2.19,0,0,,,0.36,0.01,0,,12000,1,on,americano×3 ice regular,card,True,True,success,recovered,4,1,
+20261201_012725,22,s1,B,B,False,E2-4,ko,done,41.28,3,0,0,0,0,0,0,0,0,0,0,2.5,0,0,11.39,,0.38,1.69,0,,5500,1,on,cafe_mocha×1 hot large,spoken,True,False,success,first_try,3,0,"E2-4 카드 아이스 레귤러, 시행자 '카페모카 따뜻한 거 큰 거 하나 주세요'"
+20261201_012725,23,s1,B,B,False,E2-3,ko,done,49.55,5,0,0,1,2,0,0,1,0,0,0,1.28,0,0,,2.89,0.46,0.01,0,,15500,2,on,vanilla_latte×2 ice regular; vanilla_latte×1 hot large,card,False,False,fail,,4,2,
+20261201_012725,24,s1,B,B,False,E2-2,ko,done,38.86,4,0,0,0,0,0,0,0,0,0,0,2.12,0,0,,,0.36,0.01,0,,5000,1,on,latte×1 hot large,spoken,True,False,success,first_try,4,0,"E2-2 카드 레귤러, 시행자 사이즈 질문에 '라지'"
+20261201_012725,25,s1,B,B,False,E2-1,ko,done,24.11,3,0,0,0,0,0,0,0,0,0,0,1.34,0,0,,,0.37,0.0,0,,4000,1,on,americano×1 ice regular,spoken,True,False,success,recovered,3,1,"E2-1 카드 라지, 시행자 사이즈 질문에 '작은 거'"
+20261201_012725,26,s1,B,B,False,E2-4,ko,done,34.56,3,0,0,0,0,0,0,0,0,0,0,1.94,0,0,11.53,,0.39,0.67,0,,5500,1,on,cafe_mocha×1 hot large,spoken,True,False,success,first_try,3,0,"E2-4 카드 아이스 레귤러, 시행자 '카페모카 따뜻한거 라지로 주세요'"
+20261201_012725,27,s1,B,B,False,E2-2,ko,done,38.12,4,0,0,0,0,0,0,0,0,0,0,1.98,0,0,,,0.36,0.0,0,,4500,1,on,latte×1 hot regular,card,True,True,success,first_try,4,0,
+20261201_012725,28,s1,B,B,False,E2-6,ko,done,34.72,4,0,0,0,0,0,0,0,0,0,0,3.05,0,0,,,0.35,0.0,0,,12000,1,on,americano×3 ice regular,card,True,True,success,recovered,4,1,
+20261201_012725,29,s1,B,B,False,E2-1,ko,done,20.41,2,0,0,0,0,0,0,0,0,0,0,2.8,0,0,,,0.38,0.02,0,,4000,1,on,americano×1 ice regular,spoken,True,False,success,first_try,2,0,"E2-1 카드 라지, 시행자 '아이스 아메리카노 레귤러 사이즈 한잔 줘'"
+20261201_012725,30,s1,B,B,False,E2-3,ko,done,54.91,4,0,0,0,0,0,0,2,0,0,0,0.78,0,0,,,0.41,0.01,0,,14500,2,on,latte×2 ice regular; vanilla_latte×1 hot large,card,True,True,success,recovered,4,2,

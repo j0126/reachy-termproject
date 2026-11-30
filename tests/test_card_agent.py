@@ -136,3 +136,101 @@ def test_agent_reconnects_quickly_after_the_brain_closes_normally():
 def test_agent_keeps_retrying_every_few_seconds_until_the_brain_is_up():
     agent = load_agent()
     assert agent.RETRY_MAX_S <= 3.0           # 예전: websockets 기본값으로 최대 90 s
+
+
+# ---- 두뇌 PC IP가 여러 개일 때 (12/1: 노트북 무선 .17, 유선 .16·.8 → Pi가 두뇌를 못 찾음) ----
+def test_brain_host_accepts_several_ips():
+    agent = load_agent()
+    assert agent.parse_hosts("192.168.0.17,192.168.0.16") == ["192.168.0.17", "192.168.0.16"]
+    assert agent.parse_hosts(" 192.168.0.17, 192.168.0.16 192.168.0.17 ") == ["192.168.0.17", "192.168.0.16"]
+    assert agent.parse_hosts("192.168.0.10") == ["192.168.0.10"]
+    assert agent.parse_hosts("") == []
+
+
+def test_connect_first_takes_whichever_address_answers_first():
+    # 없는 IP는 응답 없이 몇 초씩 걸린다: 차례로 시도하면 살아 있는 IP에 그만큼 늦게 붙는다
+    agent = load_agent()
+    closed: list[str] = []
+
+    class Conn:
+        def __init__(self, name: str):
+            self.name = name
+
+        async def close(self) -> None:
+            closed.append(self.name)
+
+    async def open_one(target: str):
+        if target == "silent":
+            await asyncio.sleep(10)
+        if target == "refused":
+            raise OSError("refused")
+        return Conn(target)
+
+    async def scenario():
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        conn, target = await agent.connect_first(["silent", "refused", "alive"], open_one)
+        took = loop.time() - t0
+        with pytest.raises(OSError):
+            await agent.connect_first(["refused"], open_one)
+        with pytest.raises(OSError):
+            await agent.connect_first([], open_one)
+        return conn, target, took
+
+    conn, target, took = asyncio.run(scenario())
+    assert (conn.name, target) == ("alive", "alive")
+    assert took < 1.0
+    assert closed == []
+
+
+def run_agent_until_hello(agent, host: str, last_file: Path) -> list[dict]:
+    agent.GpioIO = type("ReadyIO", (ChargingIO,), {"charge_s": 0.0})
+
+    async def scenario() -> list[dict]:
+        received: list[dict] = []
+        hello = asyncio.Event()
+
+        async def brain(ws, *_):
+            async for raw in ws:
+                received.append(json.loads(raw))
+                hello.set()
+
+        server = await websockets.serve(brain, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        args = argparse.Namespace(host=host, port=port, card_gpio=17, led_gpio=27, keyboard=False, last_file=last_file)
+        task = asyncio.create_task(agent.run(args))
+        try:
+            await asyncio.wait_for(hello.wait(), 8.0)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            server.close()
+            await server.wait_closed()
+        return received
+
+    return asyncio.run(scenario())
+
+
+def test_agent_finds_the_brain_among_several_ips_and_remembers_it(tmp_path):
+    agent = load_agent()
+    last = tmp_path / "brain_host.last"
+    sent = run_agent_until_hello(agent, "127.0.0.2,127.0.0.1", last)  # 127.0.0.2에는 서버가 없음
+    assert sent[0]["type"] == "hello"
+    assert last.read_text(encoding="utf-8").strip() == "127.0.0.1"
+
+
+def test_agent_uses_the_remembered_ip_when_brain_host_is_stale(tmp_path):
+    # 노트북 IP가 목록에 없는 값으로 바뀌면 start_kiosk.sh가 대역을 훑어 찾은 IP를 brain_host.last에 적는다
+    agent = load_agent()
+    last = tmp_path / "brain_host.last"
+    last.write_text("127.0.0.1\n", encoding="utf-8")
+    sent = run_agent_until_hello(agent, "127.0.0.2", last)
+    assert sent[0]["type"] == "hello"
+
+
+def test_kiosk_launcher_tries_several_ips_and_scans_as_a_fallback():
+    script = (ROOT / "pi_agent" / "start_kiosk.sh").read_text(encoding="utf-8")
+    assert "brain_host.last" in script and "brain_host.last" in (ROOT / "pi_agent" / "card_agent.py").read_text(encoding="utf-8")
+    assert "IFS=', ' read -r -a HOSTS" in script      # 쉼표·공백으로 여러 IP
+    assert "scan_brain" in script and "BRAIN_SCAN" in script
+    assert "\r" not in script                          # Pi의 bash는 CRLF를 못 읽는다
