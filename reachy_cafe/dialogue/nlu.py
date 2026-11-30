@@ -221,8 +221,11 @@ WANT_SWEET = ["달달", "달콤", "단거", "달아야", "달게", "단맛", "�
 # 거절하면서 더 단 것을 원함 ("달달한 거 또 다른 거"): '너무 달아요'가 아니다 (영어 "sweet" 하나는 '너무 달다'일 수도 있어 뺌)
 WANT_SWEETER = ["달달", "달콤", "달아야", "달게", "달았으면", "sweeter", "something sweet", "more sweet"]
 WANT_COFFEE = ["커피", "coffee"]
-ALT_ASK = ["없어", "없나", "없을까", "없어요", "없나요", "다른건", "다른거는", "또뭐", "anything else", "something else",
-           "any other", "anything sweeter"]           # "커피이고 달아야 되고…": 커피 종류를 원함 (커피 말고·싫어는 NO_CAFFEINE이 먼저)
+ALT_ASK = ["없어", "없나", "없을까", "없어요", "없나요", "다른", "또뭐", "anything else", "something else",
+           "any other", "anything sweeter", "another"]
+# 음식을 묻는 말 (음료만 판다): "혹시 음료 말고 먹을 거는 있어?" (11/30 23:25)
+FOOD = ["먹을거", "먹을것", "먹을건", "먹을게있", "디저트", "케이크", "쿠키", "샌드위치", "베이글", "음식", "식사", "빵",
+        "food", "dessert", "snack", "cake", "cookie", "sandwich", "something to eat", "anything to eat"]           # "커피이고 달아야 되고…": 커피 종류를 원함 (커피 말고·싫어는 NO_CAFFEINE이 먼저)
 CREAMY = ["휘핑", "크림", "whipped", "cream"]   # "위에 휘핑크림 올라가는 걸로" (11/30 21:46)
 REFRESHING = ["상큼", "청량", "과일", "새콤", "refreshing", "fruity", "light"]
 MILKY = ["부드러", "우유", "고소", "milky", "creamy", "smooth"]
@@ -636,7 +639,9 @@ class NLU:
     def asks_alternative(text: str) -> bool:
         """다른 메뉴를 묻는 말인가 ("더 단 거 없어?", "다른 건요?", "anything else?")."""
         norm = normalize(text)
-        return _has(norm, compact(norm), ALT_ASK)
+        comp = compact(norm)
+        # "또 단 거": '또'로 시작하면 다른 것을 달라는 말 (11/30 23:25: 같은 메뉴를 다시 추천했다)
+        return _has(norm, comp, ALT_ASK) or comp.startswith("또")
 
     def prefs(self, text: str) -> dict[str, Any]:
         """문장 속 취향 (LLM이 추천 요청으로만 돌려준 말에 규칙이 찾은 취향을 붙일 때)."""
@@ -697,6 +702,8 @@ class NLU:
             return make("out_of_scope", reason=reason, item=item_id)
         if _has(norm, comp, STAFF) and not _has(norm, comp, RECOMMEND):
             return make("staff")
+        if item_id is None and _has(norm, comp, FOOD):
+            return make("food")
 
         # 2) "아메리카노 말고 라떼"·"latte instead of americano": 버린 메뉴는 따로, 남은 메뉴로 해석
         mentions = self._mentions(comp, norm.split())

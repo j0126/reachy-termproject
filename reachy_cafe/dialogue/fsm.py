@@ -62,6 +62,9 @@ STAFF_SAY = {"request": "staff_request", "allergy": "staff_allergy", "payment": 
 LONG_UTTERANCE_CHARS = 24
 KEYWORD_INTENTS = frozenset({"confirm", "deny", "cancel", "checkout", "ask_recommend", "preference", "reject_feedback",
                              "help", "repeat", "add_more", "remove_item", "change_qty", "set_option", "staff", "out_of_scope"})
+# 이보다 짧은 소리(초)가 이보다 낮은 신뢰도로 메뉴 이름 하나로만 받아 적히면 주문으로 받지 않고 다시 묻는다
+LOW_CONF_BARE_ITEM = 0.5
+SHORT_SOUND_S = 0.6
 # 아무도 안 보일 때 받는 예·아니오의 최대 길이 (공백 뺀 글자): "아니요 괜찮아요"(8)는 받고 긴 잡담 속 "아니"는 거른다
 SHORT_ANSWER_CHARS = 12
 # 못 알아들은 말이 이만큼 이어지면 직원을 부른다 (1번째 되묻기 → 2번째 화면 권유 → 3번째 직원)
@@ -175,7 +178,8 @@ class InteractionManager:
         elif kind == "speech.utterance":
             # intent: 앱이 LLM 보조 해석(llm_request)으로 미리 해석한 결과 (없으면 규칙 NLU)
             self._on_utterance(str(event.get("text", "")), now, event.get("intent"),
-                               superseded=bool(event.get("superseded")))
+                               superseded=bool(event.get("superseded")), conf=event.get("conf"),
+                               speech_s=event.get("speech_s"))
         elif kind == "card":
             self._on_card(event.get("state"), now)
 
@@ -833,7 +837,8 @@ class InteractionManager:
         return {S.PAY_WAIT_CARD: "카드 결제를 기다림", S.PAY_PROCESSING: "결제 중", S.PAY_REMOVE_CARD: "카드를 빼 달라고 함",
                 S.DONE: "주문이 끝남", S.OFFER_HELP: "로봇이 추천해 드릴지 물음"}.get(st, "로봇이 메뉴를 고르라고 함")
 
-    def _on_utterance(self, text: str, now: float, intent: Intent | None = None, superseded: bool = False) -> None:
+    def _on_utterance(self, text: str, now: float, intent: Intent | None = None, superseded: bool = False,
+                      conf: float | None = None, speech_s: float | None = None) -> None:
         if not text.strip():
             return
         from_llm = intent is not None
@@ -873,6 +878,13 @@ class InteractionManager:
             self.log.log("speech.ignored", reason="not_addressed", text=text)
             return
         self.input_t = now
+        if (not from_llm and intent.name == "order_item" and intent.bare and conf is not None
+                and float(conf) < LOW_CONF_BARE_ITEM and float(speech_s or 0.0) < SHORT_SOUND_S):
+            # 아주 짧은 소리가 신뢰도 낮게 메뉴 이름 하나로만 받아 적힘: 대개 "네"·숨소리를 힌트의 메뉴 이름으로 채운 것.
+            # 주문으로 받지 않고 다시 묻는다 (11/30 23:25: 0.26 s "바닐라 라떼."(0.43)로 추천하지 않은 메뉴가 담김.
+            # 20:53 "아메리카노."(0.45, 0.29 s), 21:00 "카페모카."(0.49)도 같은 꼴)
+            self.log.log("speech.low_conf_item", text=text, conf=conf, speech_s=speech_s)
+            intent = Intent("unknown", text=text, lang=intent.lang)
         if intent.name == "unknown" and superseded:
             # LLM을 기다리는 사이 다음 말로 넘어간 지난 말: 새 질문 뒤에 되묻지 않는다 (app._interpret)
             self.log.log("speech.ignored", reason="superseded", text=text)
@@ -963,6 +975,13 @@ class InteractionManager:
                 and not (self.state == S.RECOMMEND and session.rec_item) and self.state != S.OPTIONS):
             # "너무 달지 않은 거", "I don't like sweet drinks": 아직 추천한 메뉴가 없으면 거절이 아니라 취향이다
             intent = Intent("preference", text=intent.text, lang=intent.lang, prefs=intent.prefs)
+        if intent.name == "food":
+            # "혹시 음료 말고 먹을 거는 있어?": 솔직하게 답하고 하던 질문으로. 예전에는 LLM이 잡담으로 보고 대답하지 않았다
+            # (11/30 23:25). 아직 주문을 시작하지 않았으면 답만 한다
+            self._act("no_food", say="no_food", interrupt=False, clear_overlay=False)
+            if self.session is not None and self.state in AWAITING and self.state != S.GREET:
+                self._reprompt(now, queued=True)
+            return
         if intent.name == "explain_item" and intent.item and self.state in AWAITING:
             self._explain(intent.item, now)
             return
@@ -1157,6 +1176,13 @@ class InteractionManager:
             line.qty = self._new_qty(line.qty, it) or line.qty  # 옵션을 묻는 중 "두 잔으로 해 주세요"
             self.log.log("cart.qty", item=line.item_id, qty=line.qty, mode=it.qty_mode, pending=True)
             self._options_prompt(now)
+        elif it.name in ("ask_recommend", "preference"):
+            # 옵션을 묻는 중 "그럼 다른 따뜻한 음료를 추천해줘": 묻던 메뉴는 빼고 그 취향으로 추천. 예전에는 무시하고 같은
+            # 사이즈 질문만 두 번 되풀이했다 (11/30 23:25)
+            self.log.log("options.dropped", item=line.item_id, reason=it.name)
+            session.pending = None
+            session.rejected.add(line.item_id)
+            self._start_recommend(it, now)
         elif it.name == "checkout" and session.cart.lines and "temp" in line.missing():
             # 옵션을 묻는 중 "결제해 줘": 이미 담긴 주문이 있으면 묻던 메뉴는 빼고 바로 결제로. 예전에는 같은 질문을 반복했고
             # (11/29 19:20), 그다음엔 장바구니 확인을 한 번 더 거쳐 "결제해 줘"를 두 번 말해야 했다 (11/29 20:26)
@@ -1180,9 +1206,9 @@ class InteractionManager:
             session.pending = None
             if session.queue:
                 self._order_item(session.queue.pop(0), now)
-            elif it.name == "reject_feedback" and it.prefs:
+            elif it.name == "reject_feedback" and (it.prefs or not session.prefs.is_empty()):
                 # "커피인데 달달한 거 또 다른 거": 무엇을 원하는지 말했다 → 그 취향으로 다시 추천 (예전: 메뉴 화면으로 돌아가
-                # "다른 메뉴를 말씀하시거나…"만 했다, 11/30 21:46)
+                # "다른 메뉴를 말씀하시거나…"만 했다, 11/30 21:46). 취향을 말해 둔 손님의 "이 음료 말고 다른 음료"도 (23:25)
                 session.rejected.add(line.item_id)
                 self._start_recommend(it, now)
             else:
@@ -1206,6 +1232,8 @@ class InteractionManager:
             # 장바구니 확인에 담긴 메뉴 이름만 다시 ("아메리카노"): 한 잔 더가 아니라 맞다는 뜻으로 본다. 더 원하면 "하나 더"
             self._act("cart_unchanged", say="cart_unchanged", listen="yesno")
             self.awaiting_since = now
+        elif it.name == "order_item" and self._restates_cart_item(it):
+            self._restated_cart_item(it, now)
         elif it.name == "order_item":
             if not self._cart_edit(it, now):
                 self._order_item(it, now)
@@ -1613,6 +1641,34 @@ class InteractionManager:
         else:
             self._enter(S.CART, now)
         return True
+
+    def _restates_cart_item(self, it: Intent) -> bool:
+        """장바구니 확인 중 이미 담긴 메뉴를 다시 말함 (더 담는 말이 아님): "이렇게 딸기 라떼", "따뜻한 딸기 라떼는…".
+        11/30 23:25: "이렇게 딸기 라떼."가 새 주문이 되어 사이즈를 묻고 딸기 라떼가 두 잔이 됐다."""
+        if it.items or it.more or it.qty or it.change or it.rejected_items or not it.item:
+            return False
+        if "추가" in it.text:
+            return False
+        return any(line.item_id == it.item for line in self._s().cart.lines)
+
+    def _restated_cart_item(self, it: Intent, now: float) -> None:
+        """다른 옵션을 말했으면 그 줄을 고치고(없는 온도면 안내만), 같으면 '그렇게 담겨 있어요'."""
+        session = self._s()
+        line = [ln for ln in session.cart.lines if ln.item_id == it.item][-1]
+        if self._temp_unavailable(line.item_id, it.temp):
+            self._temp_notice(line.item_id, it.temp)  # "딸기 라떼는 아이스로만 있어요": 같은 메뉴를 한 줄 더 만들지 않는다
+            self._act("cart_unchanged", say="cart_unchanged", listen="yesno", interrupt=False, clear_overlay=False)
+            self.awaiting_since = now
+            return
+        before = (line.temp, line.size)
+        self._apply_options(line, it.temp, it.size, None)
+        if (line.temp, line.size) == before:
+            self._act("cart_unchanged", say="cart_unchanged", listen="yesno")
+            self.awaiting_since = now
+            return
+        session.cart.merge()
+        self.log.log("cart.change", **line.to_dict())
+        self._enter(S.CART, now)
 
     def _cart_edit(self, it: Intent, now: float) -> bool:
         """장바구니 단계에서 메뉴 이름으로 고치기. 고쳤으면 True, 새로 담을 주문이면 False.

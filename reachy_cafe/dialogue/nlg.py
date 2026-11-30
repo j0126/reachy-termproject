@@ -52,6 +52,7 @@ FIXED: dict[str, dict[str, str]] = {
     "cart_empty": {"ko": "장바구니가 비었어요. 메뉴를 골라 주세요.", "en": "Your cart is empty. Please choose a drink."},
     "confirm_again": {"ko": "화면의 주문 그대로 결제할까요? 바꿀 게 있으면 말씀해 주세요.",
                       "en": "Shall I go ahead with the order on the screen? Tell me if you'd like to change anything."},
+    "no_food": {"ko": "죄송해요, 지금은 음료만 있어요.", "en": "Sorry, we only have drinks right now."},
     "cart_unchanged": {"ko": "네, 그렇게 담겨 있어요. 이대로 주문할까요?",
                        "en": "Yes, that's what I have. Shall I place the order?"},
     "pay_request": {"ko": "카드를 IC칩이 있는 쪽부터 화면 아래 투입구에 꽂아 주세요.",

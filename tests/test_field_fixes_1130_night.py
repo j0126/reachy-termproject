@@ -369,3 +369,103 @@ def test_a_customer_is_kept_through_a_camera_hiccup(cfg) -> None:
         est.update_faces([], now)
         est.step(now)
     assert est.state != "ABSENT"
+
+
+# ---- 11/30 23:25: 고르다가 다른 메뉴·이미 담긴 메뉴 때문에 주문이 섞임 --------------------------------------
+def _recommended(h: Harness) -> str | None:
+    return h.fsm.session.rec_item
+
+
+def test_another_one_after_a_recommendation_is_a_different_drink(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("추천해 줘")
+    h.say("카페인 없는.")
+    first = _recommended(h)
+    h.say("또 단거.")                                         # 예전: "그래도 자몽 허니 티가 제일 잘 맞아요"
+    assert _recommended(h) not in (None, first) and "recommend_same" not in h.out.says()
+
+
+def test_naming_a_drink_already_in_the_cart_does_not_add_another(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("추천해 줘")
+    h.say("카페인 없는.")
+    h.say("부드러운 거는.")                                   # 실제 기록처럼 카페인 없음 + 부드러움
+    assert _recommended(h) == "strawberry_latte"
+    h.say("이거 시원하고 큰 거 한잔 줘.")
+    assert h.state == "CART"
+    h.say("이렇게 딸기 라떼.")                                 # 예전: 새 주문 → 사이즈 질문 → 두 잔
+    assert h.state == "CART" and h.out.last_say().say == "cart_unchanged"
+    assert [(ln.item_id, ln.qty) for ln in h.fsm.session.cart.lines] == [("strawberry_latte", 1)]
+    h.say("따뜻한 딸기 라떼는 변조.")                          # 아이스만 있음: 안내만, 한 줄 더 만들지 않음
+    assert h.state == "CART" and "temp_only" in h.out.says()
+    assert [(ln.item_id, ln.qty, ln.temp) for ln in h.fsm.session.cart.lines] == [("strawberry_latte", 1, "ice")]
+    h.say("딸기 라떼 하나 더요")                               # 더 담는 말은 그대로
+    assert h.fsm.session.cart.lines[0].qty == 2
+
+
+def test_restating_a_cart_drink_with_another_option_changes_that_line(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("아이스 카페라떼 레귤러")
+    assert h.state == "CART"
+    h.say("따뜻한 카페라떼로 할게요")
+    assert [(ln.item_id, ln.qty, ln.temp) for ln in h.fsm.session.cart.lines] == [("latte", 1, "hot")]
+
+
+def test_asking_for_a_recommendation_while_choosing_options_moves_on(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("딸기 라떼")
+    assert h.state == "OPTIONS"
+    h.say("그럼 다른 따뜻한 음료를 추천해줘.")                 # 예전: 사이즈 질문만 두 번 되풀이
+    assert h.state == "RECOMMEND" and h.fsm.session.pending is None
+    item = h.fsm.menu.get(_recommended(h))
+    assert item is not None and item.id != "strawberry_latte" and "hot" in item.temps
+
+
+def test_another_drink_after_stating_preferences_recommends_again(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("추천해 줘")
+    h.say("카페인 없는 거")
+    first = _recommended(h)
+    h.say("네")                                               # 추천 메뉴로 → 옵션 질문
+    assert h.state == "OPTIONS"
+    h.say("이 음료 말고 다른 음료.")                           # 예전: 메뉴 화면 "다른 메뉴를 말씀하시거나…"
+    assert h.state == "RECOMMEND" and _recommended(h) not in (None, first)
+
+
+def test_food_question_gets_an_honest_answer(h: Harness, nlu: NLU) -> None:
+    assert nlu.parse("혹시 음료 말고 먹을 거는 있어?", "cart").name == "food"
+    assert nlu.parse("아이스 라떼 먹을래요", "menu").name == "order_item"
+    h.human("ENGAGED")
+    h.say("아이스 카페라떼 레귤러")
+    h.say("혹시 음료 말고 먹을 거는 있어?")                    # 예전: LLM이 잡담으로 보고 대답 없음
+    assert "no_food" in h.out.says() and h.state == "CART"
+
+
+def test_a_short_low_confidence_menu_name_is_asked_again_not_ordered(h: Harness) -> None:
+    """23:25: 추천 뒤 0.26 s 소리가 "바닐라 라떼."(0.43)로 받아 적혀 추천하지 않은 바닐라 라떼가 담겼다."""
+    h.human("ENGAGED")
+    h.say("추천해 줘")
+    h.say("카페인 없는 거")
+    rec = h.fsm.session.rec_item
+    h.fsm.handle(Event("speech.utterance", {"text": "바닐라 라떼.", "conf": 0.433, "speech_s": 0.26}), h.now)
+    assert h.state == "RECOMMEND" and h.fsm.session.rec_item == rec and h.fsm.session.pending is None
+    assert h.out.last_say().say == "repair"
+    h.fsm.handle(Event("speech.utterance", {"text": "바닐라 라떼로 할게요.", "conf": 0.81, "speech_s": 1.1}), h.now)
+    assert h.state == "OPTIONS" and h.fsm.session.pending.item_id == "vanilla_latte"   # 분명히 말하면 받는다
+
+
+def test_yes_no_questions_use_a_yes_no_hint() -> None:
+    from dataclasses import dataclass
+    from types import SimpleNamespace
+
+    from reachy_cafe.robot.speech import YESNO_PROMPTS, KioskSpeech
+
+    @dataclass
+    class Cfg:
+        language: str = "ko"
+        initial_prompt: str = ""
+
+    s = KioskSpeech.__new__(KioskSpeech)
+    s.asr, s.prompts, s.prompt_mode = SimpleNamespace(cfg=Cfg()), {"ko": "카페 주문: 아메리카노, 바닐라 라떼"}, "yesno"
+    s._configure_asr("ko")
+    assert s.asr.cfg.initial_prompt == YESNO_PROMPTS["ko"] and "바닐라" not in s.asr.cfg.initial_prompt

@@ -111,6 +111,10 @@ def repeat_loop(text: str) -> bool:
 # "카페 입은 거."로 두 번 받아 적혔다 (11/30 22:03)
 PREF_PROMPTS = {"ko": "취향: 커피 말고, 카페인 없는 거, 덜 단 거, 달달한 거, 상큼한 거, 부드러운 거, 따뜻한 거, 시원한 거.",
                 "en": "Preferences: no coffee, caffeine-free, not too sweet, something sweet, refreshing, creamy, hot, iced."}
+# 예/아니오를 기다릴 때(추천 뒤·장바구니 확인)의 힌트. 메뉴 이름 힌트를 쓰면 짧은 대답("네", 0.26 s)이 "바닐라 라떼."로
+# 받아 적혀(신뢰도 0.43) 추천하지 않은 메뉴가 담겼다 (11/30 23:25)
+YESNO_PROMPTS = {"ko": "대답: 네, 아니요, 좋아요, 그걸로 할게요, 다른 거요.",
+                 "en": "Answer: yes, no, sure, okay, something else."}
 OPTION_PROMPTS = {"ko": "사이즈: 레귤러, 라지. 작은 거, 큰 거. 온도: 따뜻하게, 아이스.",
                   "en": "Size: regular or large. Hot or iced."}
 
@@ -376,7 +380,7 @@ class KioskSpeech:
         from reachy_s2s.engines.vad import SAMPLE_RATE
 
         self.context = context if context in self.silence_ms else "open"
-        self.prompt_mode = self.context if self.context in ("options", "prefs") else "menu"
+        self.prompt_mode = self.context if self.context in ("options", "prefs", "yesno") else "menu"
         # VadSegmenter는 끝점 시간을 샘플 수로 들고 있다 (engines/vad.py VadSegmenter.__init__)
         self.vad.segmenter._silence_timeout = self.silence_ms[self.context] * SAMPLE_RATE / 1000.0
 
@@ -624,6 +628,8 @@ class KioskSpeech:
             prompt = OPTION_PROMPTS.get(lang, OPTION_PROMPTS["ko"])
         elif self.prompt_mode == "prefs":
             prompt = PREF_PROMPTS.get(lang, PREF_PROMPTS["ko"])
+        elif self.prompt_mode == "yesno":
+            prompt = YESNO_PROMPTS.get(lang, YESNO_PROMPTS["ko"])
         else:
             prompt = self.prompts.get(lang, acfg.initial_prompt)
         if acfg.language != lang or acfg.initial_prompt != prompt:
