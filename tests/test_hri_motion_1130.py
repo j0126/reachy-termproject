@@ -66,7 +66,7 @@ def test_glance_waits_for_the_nod_but_speech_does_not(cfg: dict[str, Any], menu:
     async def run() -> tuple[list[str], list[str]]:
         behavior, _robot, _hub, records = make(cfg, menu)
         behavior.perform(Act("ack", gesture="nod"))
-        behavior.perform(Act("cart", say="confirm_cart", slots={"lines": [], "total": 0}, glance="screen",
+        behavior.perform(Act("cart", say="confirm_cart", slots={"lines": [], "total": 0}, screen="cart", glance="screen",
                              listen="yesno"))
         await asyncio.sleep(0.2)
         early = _kinds(records)
@@ -81,7 +81,7 @@ def test_glance_waits_for_the_nod_but_speech_does_not(cfg: dict[str, Any], menu:
 def test_without_a_nod_the_glance_still_leads_the_speech(cfg: dict[str, Any], menu: Menu) -> None:
     async def run() -> list[str]:
         behavior, _robot, _hub, records = make(cfg, menu)
-        behavior.perform(Act("cart", say="confirm_cart", slots={"lines": [], "total": 0}, glance="screen",
+        behavior.perform(Act("cart", say="confirm_cart", slots={"lines": [], "total": 0}, screen="cart", glance="screen",
                              listen="yesno"))
         await asyncio.sleep(0.5)
         return [k for k in _kinds(records) if k in ("robot.glance", "say")]
@@ -265,7 +265,7 @@ def test_glance_returns_to_where_it_looked_when_the_customer_direction_is_unknow
     during = math.degrees(p._target_state(t0 + 0.5, REST).head.yaw)
     after = _yaw(p, t0 + 3.0)
     p.close()
-    assert 20.0 < during < 35.0                          # 끝까지(45°)가 아니라 60%만: 얼굴이 카메라에 남게
+    assert 40.0 < during <= 45.5                         # 화면 끝까지 (11/30 19:19: 60%는 옆 허공을 보는 것 같았다)
     assert abs(after) < 1.0                              # 예전: 45°·아래 18°에 남아 22초 동안 바닥 쪽을 봄
 
 
@@ -303,3 +303,44 @@ def test_stale_recognition_results_are_dropped() -> None:
     s._transcribe(old, "ko", "listening")
     s._transcribe(fresh, "ko", "listening")
     assert [(k, d.get("reason")) for k, d in published] == [("speech.ignored", "stale"), ("speech.utterance", None)]
+
+
+# ---- 8. 11/30 19:19: '여기 보세요'가 애매함 ------------------------------------------------------
+def test_screen_glance_only_when_new_content_appears_and_lasts(cfg: dict[str, Any], menu: Menu) -> None:
+    async def run() -> list[dict[str, Any]]:
+        behavior, _robot, _hub, records = make(cfg, menu)
+        behavior.perform(Act("cart", say="confirm_cart", slots={"lines": [], "total": 0}, screen="cart",
+                             glance="screen", listen="yesno"))
+        await asyncio.sleep(0.4)
+        behavior._last_glance = -1e9
+        behavior.perform(Act("cart", say="confirm_cart", slots={"lines": [], "total": 0}, screen="cart",
+                             glance="screen", listen="yesno"))   # 같은 화면에서 다시 확인: 힐끗보기 없음
+        await asyncio.sleep(0.4)
+        return [r for r in records if r["kind"] == "robot.glance"]
+
+    glances = asyncio.run(run())
+    assert len(glances) == 1 and glances[0]["hold_s"] >= 1.5   # 예전: 1 s, 장바구니 확인마다
+
+
+def test_kiosk_highlights_what_the_robot_looks_at(cfg: dict[str, Any], menu: Menu) -> None:
+    async def run() -> list[dict[str, Any]]:
+        behavior, _robot, hub, _records = make(cfg, menu)
+        behavior.perform(Act("menu", say="menu_prompt", screen="menu", glance="screen", listen="open"))
+        await asyncio.sleep(0.4)
+        return hub.views
+
+    views = asyncio.run(run())
+    cues = [v.get("cue") for v in views if v.get("cue")]
+    assert cues and cues[-1]["n"] == 1 and cues[-1]["hold"] >= 1.5
+
+
+def test_follow_and_touch_glances_are_off_by_default(cfg: dict[str, Any], menu: Menu) -> None:
+    async def run() -> list[str]:
+        behavior, _robot, _hub, records = make(cfg, menu)
+        behavior.on_cues({"zone": "personal", "attention": "screen"})   # 손님이 화면을 봄
+        behavior.on_touch()                                              # 손님이 화면을 누름
+        await asyncio.sleep(0.3)
+        return _kinds(records)
+
+    kinds = asyncio.run(run())
+    assert "robot.glance" not in kinds and "joint_attention" not in kinds

@@ -386,6 +386,24 @@
     renderOverlay();
     renderSteps();
     renderStatus();
+    applyCue();
+  }
+
+  // 로봇이 화면을 보는 순간(BehaviorManager의 '여기 보세요' 힐끗보기) 그 화면의 핵심 부분을 반짝인다.
+  // 로봇의 시선만으로는 어디를 보라는지 애매했다 (11/30 19:19 분석)
+  const CUE_TARGET = { menu: ".grid", recommend: ".feature, .chips", sold_out: ".grid", options: ".opt-group.asking",
+                       cart: ".lines", welcome: ".screen", attract: ".screen" };
+  let lastCue = 0;
+  function applyCue() {
+    const cue = view.cue;
+    if (!cue || cue.n === lastCue) return;
+    lastCue = cue.n;
+    const overlay = view.overlay && $("overlay").firstElementChild;
+    const el = overlay || $("screen").querySelector(CUE_TARGET[view.screen] || ".title") || $("screen");
+    el.classList.remove("cue");
+    void el.offsetWidth;  // 애니메이션 다시 시작
+    el.classList.add("cue");
+    setTimeout(() => el.classList.remove("cue"), (cue.hold || 1.5) * 1000 + 400);
   }
 
   render();

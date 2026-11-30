@@ -102,6 +102,16 @@ ADD_MORE = ["더주문", "추가로", "추가할", "더시킬", "추가주문", 
 OTHER_ITEM = ["다른메뉴", "다른거", "다른걸", "다른것", "다른음료", "딴거", "other drink", "something else"]
 ORDER_VERB = ["주문", "시킬", "시키", "고를", "골라", "볼게", "보고", "살게", "order", "get", "pick"]
 # 주문하는 말의 단서: 비슷한 소리로만 메뉴를 찾았을 때(퍼지 매칭) 이게 없는 긴 말은 주문으로 보지 않는다
+# 시설·결제·직원 같은 규칙 밖의 일은 키오스크에게 묻거나 부탁하는 꼴일 때만 직원을 부른다. 일행끼리의 말 "아마 와이파이
+# 문제인 것 같긴 한데 이 정도는."으로 직원을 불렀다 (11/30 19:19). 알레르기·성분은 꼴과 관계없이 항상 직원에게
+REQUEST_CUE = ["요", "까", "니", "나요", "어디", "뭐", "뭔", "언제", "얼마", "있어", "있나", "있을", "돼", "되나", "될까",
+               "가능", "알려", "해줘", "해주", "주세요", "줘", "부탁", "please", "where", "can", "could", "is there",
+               "do you", "how", "what"]
+# 말로 언어 바꾸기 ("잉글, 잉글."·"영어로 해줘"). 11/30 19:19: 두 번 말했는데 바뀌지 않았다. 일행끼리의 긴 말("영어로 하는 건
+# 좋으려나요?")은 바꾸지 않게, 짧거나 부탁하는 꼴일 때만
+LANG_EN = ["english", "잉글리시", "잉글리쉬", "잉글", "영어로", "영어로해", "영어로바꿔", "in english"]
+LANG_KO = ["korean", "한국어로", "한국말로", "코리안", "in korean"]
+_NOT_YES_KO = re.compile(r"그래(?:도|서|야|가지고|갖고|봤자|놓고)")  # "시청할까? 그래도."는 예가 아니다
 ORDER_CUE = ORDER_VERB + ["주세요", "줘", "할게", "할께", "할래", "마실", "먹을", "하나", "한잔", "드릴", "please", "give",
                           "i'd like", "i would like", "i want", "can i", "could i", "i'll have", "i'll take"]
 EXPLAIN = ["뭐예요", "뭐에요", "뭔가요", "뭔데", "뭐야", "무슨맛", "어떤맛", "맛이어때", "설명", "들어가",
@@ -183,7 +193,8 @@ _ORDINAL_WORDS = {"첫": 1, "두": 2, "세": 3, "네": 4, "first": 1, "second": 
 _SIDE = {"왼쪽": 1, "오른쪽": -1}  # 영어 "right"는 "That's right"(맞아요)와 겹쳐서 쓰지 않는다
 # 여러 메뉴 나누기: 쉼표·그리고·and, 그리고 메뉴·수량 뒤에 붙은 "랑·하고·와·과"
 _SPLIT_RE = re.compile(r"[,，/&+]|\band\b|\bplus\b|그리고")
-_JOIN_SUFFIX = re.compile(r"^(.+?)(이랑|랑|하고|와|과)$")
+# "카페라떼 2잔에 바닐라 라떼 1잔"의 "에"도 (앞이 수량·메뉴·옵션일 때만). 11/30 19:19: 바닐라 라떼 2잔으로 잘못 담겼다
+_JOIN_SUFFIX = re.compile(r"^(.+?)(이랑|랑|하고|와|과|에)$")
 _QTY_STEM = re.compile(r"^(?:한|두|세|네|다섯|하나|둘|셋|넷|[1-9])?(?:잔|개|컵)?$|^(?:하나|둘|셋|넷)$")
 # 메뉴를 비교하는 질문("딸기랑 바닐라 중에 뭐가 나아요?")은 여러 잔 주문이 아니다
 _QUESTION = ["뭐가", "뭐야", "뭐예요", "어떤게", "어떤거", "어때", "중에", "which", "what", "better"]
@@ -536,6 +547,14 @@ class NLU:
             return int(token) if token.isdigit() else _EN_QTY[token]
         return None
 
+    def order_cue(self, text: str) -> bool:
+        """주문하는 말의 단서가 있나: 수량·온도·사이즈, "주세요·줘·할게·please" 등. 메뉴 이름만 늘어놓은 말("카페모카,
+        아인슈페모카")은 없다 (11/30 19:19: 딴 곳을 보며 한 일행의 말이 주문이 됐다)."""
+        norm = normalize(text)
+        comp = compact(norm)
+        return bool(self._qty(norm, comp) or self._temp(norm, comp) or self._size(norm, comp)
+                    or _has(norm, comp, ORDER_CUE))
+
     def _qty_spoken(self, norm: str, comp: str, has_item: bool) -> int | None:
         """수량 + "two"가 "too/to"로 받아 적힌 경우 (_EN_TWO_RE). 메뉴 이름이 함께 있고, "too/to" 바로 뒤가 온도·사이즈
         말이거나 메뉴 이름이어야 2로 본다. "Change it to large"(바꾸기)와 "It's too hot"(메뉴 없음)은 아니다."""
@@ -593,7 +612,8 @@ class NLU:
             return "deny"
         if _has(norm, comp, UNSURE):
             return "unsure"
-        if _has(norm, comp, YES_EN) or _has(norm, comp, YES_KO) or _DO_IT_RE.fullmatch(comp):
+        comp_yes = _NOT_YES_KO.sub("", comp)
+        if _has(norm, comp, YES_EN) or _has(norm, comp_yes, YES_KO) or _DO_IT_RE.fullmatch(comp):
             return "confirm"
         if _has(norm, comp, NO_EN) or _has(norm, comp, NO_KO):
             return "deny"
@@ -637,8 +657,13 @@ class NLU:
         if (notes or dine) and _rest_is_filler(norm, comp):
             return make("note" if notes else "dine")  # "얼음 적게 해 주세요", "포장이요"
 
+        to_lang = "en" if _has(norm, comp, LANG_EN) else "ko" if _has(norm, comp, LANG_KO) else None
+        if to_lang and (len(comp) <= 12 or _has(norm, comp, ["해줘", "해주세요", "바꿔", "주세요", "please", "할게"])):
+            return make("set_lang", reason=to_lang)
         # 1) 키오스크가 하면 안 되거나 못 하는 일, 직원을 찾는 말 → FSM이 직원을 부른다
         reason = self._out_of_scope(norm, comp)
+        if reason and reason != "allergy" and "?" not in text and not _has(norm, comp, REQUEST_CUE):
+            reason = None  # 묻거나 부탁하는 꼴이 아니다: 일행끼리의 말일 수 있다 (못 알아들은 말로 넘겨 LLM이 가린다)
         item_id, score, candidates, alias_opts = self.find_item(comp, norm)
         if reason:
             return make("out_of_scope", reason=reason, item=item_id)

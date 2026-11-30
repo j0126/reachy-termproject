@@ -161,6 +161,9 @@ def _manager(cfg):
         def set_status(self, *a, **k) -> None:
             pass
 
+        def set_view(self, *a, **k) -> None:
+            pass
+
     m = BehaviorManager.__new__(BehaviorManager)  # 채널 없이 힐끗보기·끄덕임 규칙만 확인
     m.robot, m.log, m.hub = _Robot(), _Log(), _Hub()
     m.features = {k: bool(v) for k, v in cfg["features"].items()}
@@ -177,6 +180,9 @@ def _manager(cfg):
     m.thinking_min_s, m._thinking_shown_t = 0.8, -1e9
     m._gesture_until = m._motion_until = m._glance_until = 0.0
     m.spoken_acts = 0
+    # 11/30 19:19 뒤 기본은 끔: 이 파일은 간격 규칙을 보므로 켜고 본다
+    m.touch_glance = m.follow_glance = True
+    m.screen_glance_hold, m._cue_n, m.view = 1.5, 0, {}
     return m
 
 
@@ -339,6 +345,7 @@ def test_restating_the_same_option_in_the_cart_gets_a_short_answer(h: Harness) -
 
 
 def test_second_person_notice_once_and_the_question_comes_back(h: Harness) -> None:
+    h.fsm.features["multi_person_prompt"] = True        # 11/30 19:19 뒤 기본은 끔 (켰을 때의 동작)
     h.human("ENGAGED")
     h.say("아이스 아메리카노")
     h.human("AMBIGUOUS")
@@ -396,7 +403,8 @@ def test_screen_glance_turns_only_part_way_and_lasts_long_enough() -> None:
     p.glance("screen", 0.6)
     yaw = math.degrees(p._target_state(now + 0.1, REST).head.yaw)
     full = math.degrees(p._points["screen"].yaw)
-    assert 0.5 * full < yaw < 0.7 * full               # 화면 쪽으로 60%만 (얼굴이 카메라 화각 안에 남게)
+    # 11/30 19:19: 60%만 돌면 눈높이에서 멈춰 화면이 아니라 옆 허공을 보는 것 같았다 → 화면 끝까지 (각도 상한 45°)
+    assert yaw == pytest.approx(min(full, 45.0), abs=0.5)
     assert p._glance[1] - time.perf_counter() > 0.8   # 0.6 s를 요청해도 최소 1 s
     p.glance("slot", 1.5)                              # 카드 슬롯 안내도 70%만 (11/29 21:11: 끝까지 휙 돌면 어색)
     slot = p._target_state(time.perf_counter(), REST).head

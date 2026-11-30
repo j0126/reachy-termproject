@@ -376,6 +376,7 @@ def check_emotions(run: Run) -> Check:
     cuts = run.of("robot.motion_started", "robot.motion_stop")
     labels = run.of("robot.motion_label")
     says = run.of("say")
+    acts = run.of("act")
     for i, e in enumerate(starts):
         t, dur = e["t"], float(e.get("duration_s", 0.0))
         name = str(e.get("key", "")).split(":")[0]
@@ -384,7 +385,10 @@ def check_emotions(run: Run) -> Check:
             c.misses.append(miss(run, t, f"{name} {nxt['t'] - t:.1f}/{dur:.1f} s에서 끊김"))
         label = SYNC_LABELS.get(name)
         lab = next((x for x in labels if x.get("label") == label and t <= x["t"] <= t + dur), None)
-        say = next((s for s in says if t - 0.5 <= s["t"] <= t + dur), None)
+        # 그 모션을 낸 액트의 말만 비교한다 (그 사이에 다른 액트의 말이 끼면 잘못 불합격이 됐다)
+        act = next((a for a in reversed(acts) if a.get("motion") == name and t - 0.6 <= a["t"] <= t + 0.05), None)
+        key = act.get("say") if act else None
+        say = next((s for s in says if s.get("key") == key and t - 0.5 <= s["t"] <= t + dur), None) if key else None
         if lab is not None and say is not None and abs(say["t"] - lab["t"]) > SYNC_MAX_S:
             c.misses.append(miss(run, t, f"{name}: 말이 '{label}'보다 {say['t'] - lab['t']:+.2f} s"))
     c.ok = not c.misses

@@ -50,6 +50,14 @@ class BehaviorManager:
         # 고개가 산만했고, 머리 카메라가 손님에게서 벗어나 얼굴을 놓쳤다. 카드 슬롯 쪽 안내는 예외
         self.glance_cooldown = float(cfg["timing"].get("glance_cooldown_s", 5.0))
         self._last_glance = -1e9
+        # '여기 보세요' 힐끗보기 (11/30 19:19 분석): 60%만 돌아 눈높이에서 멈춰 화면이 아니라 옆 허공을 보는 것 같았고, 1 s 남짓에
+        # 장바구니 확인마다 되풀이돼(1분에 3번) 뜻이 흐려졌다 → 화면 끝까지(motion gaze_glance_fraction) 1.5 s,
+        # 화면에 새 내용이 뜰 때만, 그 순간 키오스크 화면도 그 부분을 반짝인다. 손님을 따라 보기·터치 때 보기는 끈다
+        # (손님은 이미 화면을 보고 있어 보이지 않고, 옆에서는 이유 없이 고개를 돌리는 것처럼 보였다)
+        self.screen_glance_hold = float(cfg["timing"].get("screen_glance_hold_s", 1.5))
+        self.follow_glance = bool(cfg["timing"].get("follow_glance", False))
+        self.touch_glance = bool(cfg["timing"].get("touch_glance", False))
+        self._cue_n = 0
         self._attention = "none"  # 사람 단서의 주의 방향 (robot | screen | away | none)
         self._thinking = False  # 손님 말이 끝난 뒤 대답 전까지 '생각 중' 자세
         self._thinking_token: object | None = None
@@ -92,6 +100,8 @@ class BehaviorManager:
     # ---- FSM이 부르는 API -----------------------------------------------------
     def perform(self, act: Act) -> None:
         self.log.log("act", **act.describe())
+        # 화면에 새 내용이 뜨는 액트인가 (다른 화면으로 바뀌거나 창이 뜸): 화면 힐끗보기는 이때만
+        screen_new = bool(act.screen and act.screen != self.view.get("screen")) or bool(act.overlay)
         if act.clear_overlay and self.view.get("overlay") is not None:
             self.view["overlay"] = None
             self._push_view()
@@ -137,10 +147,10 @@ class BehaviorManager:
             self._apply_screen(act)  # 모션을 기다릴 필요가 없으면 화면은 바로 바꾼다
 
         if interrupts:
-            self._task = asyncio.create_task(self._run(act, use_motion))
+            self._task = asyncio.create_task(self._run(act, use_motion, screen_new=screen_new))
             return
         previous = self._task if act.say else None
-        task = asyncio.create_task(self._run(act, use_motion, previous))
+        task = asyncio.create_task(self._run(act, use_motion, previous, screen_new=screen_new))
         self._side.add(task)
         task.add_done_callback(self._side.discard)
         if act.say:
@@ -222,8 +232,8 @@ class BehaviorManager:
         self._set_posture(self._posture_target)
 
     def on_touch(self) -> None:
-        """화면을 터치하면 로봇도 화면 쪽을 힐끗 본다 (터치를 로봇이 '본다'는 느낌)."""
-        if (self.features.get("backchannel") and self.features["gaze"] and not self.gaze_off_user
+        """화면을 터치하면 로봇도 화면 쪽을 힐끗 본다 (터치를 로봇이 '본다'는 느낌). 기본은 끔 (touch_glance)."""
+        if (self.touch_glance and self.features.get("backchannel") and self.features["gaze"] and not self.gaze_off_user
                 and not self.robot.is_speaking()):
             self._spawn_glance("screen", 0.6)
 
@@ -233,7 +243,8 @@ class BehaviorManager:
         if cues.get("attention"):
             self._attention = str(cues["attention"])
         now = time.monotonic()
-        if (cues.get("attention") == "screen" and self.features.get("attention") and self.features["gaze"]
+        if (self.follow_glance and cues.get("attention") == "screen" and self.features.get("attention")
+                and self.features["gaze"]
                 and not self.robot.is_speaking() and not self.gaze_off_user
                 and now - self._last_follow >= self.follow_cooldown):
             self._last_follow = now
@@ -274,7 +285,8 @@ class BehaviorManager:
         return time.monotonic() < self._gaze_off_until
 
     # ---- 내부 ---------------------------------------------------------------
-    async def _run(self, act: Act, use_motion: bool, previous: asyncio.Task[Any] | None = None) -> None:
+    async def _run(self, act: Act, use_motion: bool, previous: asyncio.Task[Any] | None = None,
+                   screen_new: bool = True) -> None:
         try:
             if previous is not None and not previous.done():
                 await asyncio.wait({previous})
@@ -294,12 +306,14 @@ class BehaviorManager:
                 if deferred and self._pending_screen is act:
                     self._pending_screen = None
                     self._apply_screen(act)
-            if (act.glance and self.features["gaze"] and (act.glance != "screen" or act.say in SCREEN_LINES)
+            if (act.glance and self.features["gaze"]
+                    and (act.glance != "screen" or (act.say in SCREEN_LINES and screen_new))
                     and self._glance_allowed(act.glance)):
                 # 끄덕임 중이면 끝난 뒤에 본다: 같은 순간이면 25–40° 힐끗보기에 끄덕임이 묻힌다 (11/30: 끄덕임 24번 중 약 10번).
                 # 말은 기다리지 않는다 (대답이 늦어지지 않게, 끄덕이며 말을 시작하고 말하는 중에 본다)
                 nodding = self._gesture_until - time.monotonic()
-                self._start_glance(act.glance, act.glance_hold_s, max(0.0, nodding))
+                hold = max(act.glance_hold_s, self.screen_glance_hold) if act.glance == "screen" else act.glance_hold_s
+                self._start_glance(act.glance, hold, max(0.0, nodding))
                 if nodding <= 0:
                     await asyncio.sleep(0.3)
             if act.say:
@@ -373,6 +387,12 @@ class BehaviorManager:
     async def _glance_after(self, delay: float, target: str, hold_s: float) -> None:
         if delay > 0:
             await asyncio.sleep(delay)
+        if target == "screen":
+            # 로봇이 화면을 보는 순간 키오스크도 그 부분(추천 카드·장바구니·옵션 등)을 반짝인다: "로봇이 저기를 본다 + 저기가
+            # 반짝인다"가 같이 보여야 '여기 보세요'로 읽힌다 (kiosk_ui/app.js applyCue)
+            self._cue_n += 1
+            self.view["cue"] = {"n": self._cue_n, "hold": round(hold_s, 2)}
+            self._push_view()
         await self.robot.glance(target, hold_s)
 
     # ---- 자세·제스처 -------------------------------------------------------------

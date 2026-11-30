@@ -128,7 +128,8 @@ def test_glance_after_the_nod_and_before_speech(tmp_path: Path) -> None:
 
 
 def test_emotion_cut_short_and_speech_off_its_keyframe(tmp_path: Path) -> None:
-    events = ENGAGED + [ev(10.0, "robot.motion_started", key="aha_recommend:expressive", duration_s=3.5),
+    events = ENGAGED + [ev(10.0, "act", act="recommend", motion="aha_recommend", say="recommend"),
+                        ev(10.0, "robot.motion_started", key="aha_recommend:expressive", duration_s=3.5),
                         ev(11.7, "robot.motion_label", key="aha_recommend:expressive", label="present"),
                         ev(10.1, "say", key="recommend", text="…"),                      # 키프레임보다 1.6 s 먼저
                         ev(11.0, "robot.motion_stop")]                                   # 끊김
