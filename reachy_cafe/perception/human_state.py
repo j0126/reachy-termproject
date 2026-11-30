@@ -67,10 +67,17 @@ class HumanStateEstimator:
         self.attention = "none"
         self.attention_since = -math.inf
         self._history: deque[tuple[float, int, float]] = deque()
+        # 카메라 프레임이 띄엄띄엄 오는지 (Wi-Fi가 나쁘면 초당 1–2장): 최근 FPS_WINDOW_S 동안 받은 프레임 시각
+        self._frame_times: deque[float] = deque()
+        self.first_frame_t: float | None = None
+        self._pre_uncertain = ABSENT  # 판정을 멈추기(UNCERTAIN) 직전 상태
 
     # ---- 입력 ---------------------------------------------------------------
     def update_faces(self, faces: list[Face], now: float) -> None:
         self.last_frame_t = now
+        if self.first_frame_t is None:
+            self.first_frame_t = now
+        self._frame_times.append(now)
         self.faces = list(faces)
         if faces:
             self.last_face_t = now
@@ -157,6 +164,8 @@ class HumanStateEstimator:
     def step(self, now: float, awaiting_since: float | None = None, use_attention: bool = False) -> str | None:
         self.use_attention = use_attention
         new = self._compute(now, awaiting_since)
+        if new == UNCERTAIN and self.state != UNCERTAIN:
+            self._pre_uncertain = self.state
         primary = self.primary()
         if primary is not None:
             closeness = min(1.0, primary.h / max(self.v["engaged_face_h"], 1e-6))
@@ -169,6 +178,22 @@ class HumanStateEstimator:
             return new
         return None
 
+    def _camera_starving(self, now: float) -> bool:
+        window = float(self.t.get("camera_fps_window_s", 3.0))
+        while self._frame_times and now - self._frame_times[0] > window:
+            self._frame_times.popleft()
+        if self.first_frame_t is None or now - self.first_frame_t < window:
+            return False  # 막 켜짐: 판단할 만큼 안 받음
+        return len(self._frame_times) < float(self.t.get("camera_min_fps", 4.0)) * window
+
+    def _uncertain(self, now: float) -> str:
+        """판정을 멈춘다. 그 전에 사람이 있었으면 멈춘 동안을 이탈로 세지 않는다(얼굴 시계를 붙잡아 둠).
+        아무도 없었으면 붙잡지 않는다: 예전에는 프레임이 돌아오자마자 얼굴 0개인데도 '있음'이 되어 손님을 불렀다."""
+        before = self._pre_uncertain if self.state == UNCERTAIN else self.state
+        if before != ABSENT:
+            self.last_face_t = now
+        return UNCERTAIN
+
     def _compute(self, now: float, awaiting_since: float | None) -> str:
         t, v = self.t, self.v
 
@@ -180,8 +205,11 @@ class HumanStateEstimator:
             return self.state
         # 프레임이 끊기면 이탈로 판단하지 않고 불확실 상태로 (터치·음성으로 계속)
         if now - self.last_frame_t > t["stale_frame_s"]:
-            self.last_face_t = now
-            return UNCERTAIN
+            return self._uncertain(now)
+        # 프레임이 띄엄띄엄 오면(초당 camera_min_fps 미만) 얼굴 검출을 믿을 수 없다: 판정을 멈춘다. 11/30 23:10 Wi-Fi가 나빠
+        # 초당 1–2장만 오자 '불확실 ↔ 있음(얼굴 0개)'을 오가며 아무도 없는데 12초마다 안테나를 흔들어 불렀다
+        if self._camera_starving(now):
+            return self._uncertain(now)
 
         big = [f for f in self.faces if f.h >= v["ambiguous_face_h"]]
         if len(big) >= 2:

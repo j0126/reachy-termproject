@@ -116,7 +116,10 @@
       const extra = [];
       if (h.asr_ready === false) extra.push("ASR 로딩 중");
       if (h.tts_ready === false) extra.push("TTS 로딩 중");
-      if (h.camera_fps) extra.push(`카메라 ${h.camera_fps} fps`);
+      if (h.camera_fps !== undefined && h.camera_fps !== null) {
+        // 초당 4장 미만이면 사람 판단을 멈춘다 (human_state camera_min_fps): 대개 Wi-Fi 문제
+        extra.push(`카메라 ${h.camera_fps} fps${h.camera_fps < 4 ? " ⚠ Wi-Fi 확인" : ""}`);
+      }
       // 마이크 소리가 Wi-Fi로 빠진 비율: 1%를 넘으면 음성 인식이 틀리기 쉽다 (11/30 저녁 6%)
       if (h.mic_wall_s > 10) {
         const lost = (100 * (h.mic_lost_s || 0)) / h.mic_wall_s;

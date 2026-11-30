@@ -315,3 +315,57 @@ def test_utterance_audio_can_be_saved_for_offline_comparison(tmp_path) -> None:
         assert w.getframerate() == 16000 and w.getnframes() == 8000
     row = json.loads((tmp_path / "audio" / "index.jsonl").read_text(encoding="utf-8"))
     assert row["text"] == "라떼요" and row["file"] == "0001.wav"
+
+
+# ---- 11/30 23:10: Wi-Fi가 나빠 카메라가 초당 1–2장 -------------------------------------------------------
+def _est(cfg):
+    from reachy_cafe.perception.human_state import HumanStateEstimator
+
+    return HumanStateEstimator(cfg["timing"], cfg["vision"])
+
+
+def test_sparse_camera_frames_do_not_make_an_empty_room_look_occupied(cfg) -> None:
+    """초당 1–2장만 오자 '불확실 ↔ 있음(얼굴 0개)'을 오가며 아무도 없는데 12초마다 안테나를 흔들어 불렀다."""
+    from reachy_cafe.perception.human_state import ABSENT, PRESENT, UNCERTAIN
+
+    est = _est(cfg)
+    now, states = 0.0, []
+    for _ in range(30):                                   # 처음 3 s: 평소처럼 초당 10장, 아무도 없음
+        now = round(now + 0.1, 3)
+        est.update_faces([], now)
+        est.step(now)
+    assert est.state == ABSENT
+    for i in range(300):                                  # 30 s: 초당 1.5장쯤 띄엄띄엄, 아무도 없음
+        now = round(now + 0.1, 3)
+        if i % 7 == 0:
+            est.update_faces([], now)
+        new = est.step(now)
+        if new:
+            states.append(new)
+    assert PRESENT not in states and est.state == UNCERTAIN
+    for _ in range(50):                                   # 다시 초당 10장: 아무도 없음
+        now = round(now + 0.1, 3)
+        est.update_faces([], now)
+        est.step(now)
+    assert est.state == ABSENT
+
+
+def test_a_customer_is_kept_through_a_camera_hiccup(cfg) -> None:
+    from reachy_cafe.perception.human_state import ENGAGED, UNCERTAIN, Face
+
+    est = _est(cfg)
+    now = 0.0
+    for _ in range(30):
+        now = round(now + 0.1, 3)
+        est.update_faces([Face(1, 0.3)], now)
+        est.step(now)
+    assert est.state == ENGAGED
+    for _ in range(20):                                   # 2 s 동안 프레임 없음
+        now = round(now + 0.1, 3)
+        est.step(now)
+    assert est.state == UNCERTAIN
+    for _ in range(5):                                    # 프레임이 돌아왔는데 얼굴이 잠깐 안 잡힘: 바로 이탈 아님
+        now = round(now + 0.1, 3)
+        est.update_faces([], now)
+        est.step(now)
+    assert est.state != "ABSENT"
