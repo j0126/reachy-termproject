@@ -975,6 +975,15 @@ class InteractionManager:
                 and not (self.state == S.RECOMMEND and session.rec_item) and self.state != S.OPTIONS):
             # "너무 달지 않은 거", "I don't like sweet drinks": 아직 추천한 메뉴가 없으면 거절이 아니라 취향이다
             intent = Intent("preference", text=intent.text, lang=intent.lang, prefs=intent.prefs)
+        if intent.name == "to_menu" and self.session is not None and self.state in (
+                S.RECOMMEND, S.OFFER_HELP, S.SOLD_OUT, S.OPTIONS):  # 인사 직후의 "메뉴 보여 주세요"는 처음 메뉴 안내 그대로
+            # "아니, 메뉴로 나가자"·"제가 고를게요": 메뉴 화면으로 (예전: '아니'만 보고 다른 메뉴를 또 추천했다, 11/30 23:44)
+            if self.state == S.OPTIONS and session.pending is not None:
+                self.log.log("options.dropped", item=session.pending.item_id, reason="to_menu")
+                session.pending = None
+            session.rec_item = None
+            self._enter(S.MENU, now, say="menu_ok")
+            return
         if intent.name == "food":
             # "혹시 음료 말고 먹을 거는 있어?": 솔직하게 답하고 하던 질문으로. 예전에는 LLM이 잡담으로 보고 대답하지 않았다
             # (11/30 23:25). 아직 주문을 시작하지 않았으면 답만 한다
@@ -1101,7 +1110,8 @@ class InteractionManager:
         if it.name == "preference" or (it.name == "ask_recommend" and it.prefs):
             session.prefs.merge(it.prefs)
             session.prefs.updated_by = None
-            if session.rec_item and self.nlu.asks_alternative(it.text):
+            if session.rec_item and (self.nlu.asks_alternative(it.text) or self.nlu.starts_negative(it.text)
+                                     or it.prefs.get("avoid")):
                 # "조금 더 단 거 없어?": 다른 메뉴를 묻는 말. 예전에는 같은 메뉴가 다시 골라져 "그래도 자몽 허니 티가 제일 잘
                 # 맞아요"라고 했다 (11/30 22:03)
                 self._reject(None, now)
@@ -1733,6 +1743,9 @@ class InteractionManager:
     def _start_recommend(self, it: Intent, now: float) -> None:
         session = self._s()
         if it.prefs:
+            # 새로 추천을 부탁하며 취향을 말했으면 지난 취향은 버린다. 예전에는 쌓여서 장바구니에서 "다른 따뜻한 음료"를
+            # 부탁해도 앞서 말한 '상큼한'이 남아 담긴 자몽 허니 티를 또 추천했다 (11/30 23:44)
+            session.prefs = Prefs()
             session.prefs.merge(it.prefs)
             session.prefs.updated_by = None
         self._enter(S.RECOMMEND, now)
@@ -1742,7 +1755,9 @@ class InteractionManager:
         Aha! 모션은 첫 추천과 말로 바꾼 조건·거절 뒤의 재추천에만 쓴다 (칩마다 3.5초씩 반복되던 문제)."""
         session = self._s()
         weather = self.context.get("weather") if self.features.get("context_talk") else None
-        items = self.rec.recommend(session.prefs, session.rejected, weather=weather, only=session.rec_pool or None)
+        # 이미 담은 메뉴는 추천하지 않는다 (23:44: 장바구니의 자몽 허니 티를 "다른 따뜻한 음료"로 다시 추천)
+        skip = session.rejected | {line.item_id for line in session.cart.lines}
+        items = self.rec.recommend(session.prefs, skip, weather=weather, only=session.rec_pool or None)
         if touch:
             item = items[0] if items else None
             session.rec_item = item.id if item else None

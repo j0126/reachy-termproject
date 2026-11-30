@@ -221,6 +221,12 @@ WANT_SWEET = ["달달", "달콤", "단거", "달아야", "달게", "단맛", "�
 # 거절하면서 더 단 것을 원함 ("달달한 거 또 다른 거"): '너무 달아요'가 아니다 (영어 "sweet" 하나는 '너무 달다'일 수도 있어 뺌)
 WANT_SWEETER = ["달달", "달콤", "달아야", "달게", "달았으면", "sweeter", "something sweet", "more sweet"]
 WANT_COFFEE = ["커피", "coffee"]
+WANT_CAFFEINE = ["카페인있", "카페인이있", "카페인들어", "카페인이들어", "with caffeine", "caffeinated"]
+# 메뉴 화면으로 가자는 말 ("아니, 메뉴로 나가자": 11/30 23:44 다른 추천이 나왔다)
+TO_MENU = ["메뉴로", "메뉴볼", "메뉴판", "메뉴화면", "메뉴보", "직접고를", "제가고를", "내가고를", "제가볼게", "내가볼게",
+           "back to the menu", "show me the menu", "i'll choose", "let me choose", "i will choose"]
+# 취향 뒤에 붙으면 '그건 빼 달라'는 뜻 ("상큼한 건 빼줘", "상큼한 거 말고", "부드러운 거 싫어")
+_PREF_NEG = re.compile(r"^(?:한|운|하고|한거|운거|한건|운건|한걸|운걸|한것|운것|거|건|걸|것|게|은|는|이|가)?(?:은|는|도)?(?:말고|빼|싫|별로|아니|제외)")
 ALT_ASK = ["없어", "없나", "없을까", "없어요", "없나요", "다른", "또뭐", "anything else", "something else",
            "any other", "anything sweeter", "another"]
 # 음식을 묻는 말 (음료만 판다): "혹시 음료 말고 먹을 거는 있어?" (11/30 23:25)
@@ -584,8 +590,11 @@ class NLU:
     def _prefs(norm: str, comp: str) -> dict[str, Any]:
         prefs: dict[str, Any] = {}
         tags: list[str] = []
+        avoid: list[str] = []
         if _has(norm, comp, NO_CAFFEINE):
             prefs["caffeine"] = False
+        elif _has(norm, comp, WANT_CAFFEINE):
+            prefs["caffeine"] = True
         elif _has(norm, comp, WANT_COFFEE):
             tags.append("coffee")
         if _has(norm, comp, LESS_SWEET):
@@ -594,18 +603,39 @@ class NLU:
             # 예전에는 거절 말이 하나라도 있으면 빼서 "커피인데 달달한 거 또 다른 거"의 '달달'을 잃었다 (11/30 21:46)
             tags.append("sweet")
         if _has(norm, comp, CREAMY):
-            tags.append("creamy")
-        if _has(norm, comp, REFRESHING):
-            tags.append("refreshing")
-        if _has(norm, comp, MILKY):
-            tags.append("milky")
+            (avoid if NLU._negated_pref(comp, CREAMY) else tags).append("creamy")
+        for tag, words in (("refreshing", REFRESHING), ("milky", MILKY)):
+            if _has(norm, comp, words):
+                (avoid if NLU._negated_pref(comp, words) else tags).append(tag)
         if _has(norm, comp, PREF_ICE):
             prefs["temp"] = "ice"
         elif _has(norm, comp, PREF_HOT):
             prefs["temp"] = "hot"
         if tags:
             prefs["tags"] = tags
+        if avoid:
+            prefs["avoid"] = avoid
         return prefs
+
+    @staticmethod
+    def _negated_pref(comp: str, words: list[str]) -> bool:
+        """취향 낱말 바로 뒤가 '말고·빼·싫·별로'면 그 취향을 빼 달라는 말."""
+        for word in words:
+            w = compact(normalize(word))
+            start = comp.find(w)
+            while start != -1:
+                if _PREF_NEG.match(comp[start + len(w):]):
+                    return True
+                start = comp.find(w, start + 1)
+        return False
+
+    @staticmethod
+    def starts_negative(text: str) -> bool:
+        """'아니'·'아뇨'·'no'로 시작하는 말 (추천을 받은 뒤라면 그 메뉴는 싫다는 뜻)."""
+        tokens = normalize(text).split()
+        while tokens and tokens[0] in FILLERS:
+            tokens.pop(0)
+        return bool(tokens) and bool(_NO_FIRST.fullmatch(tokens[0]) or tokens[0].startswith("싫"))
 
     @staticmethod
     def _answer(norm: str, comp: str) -> str | None:
@@ -704,6 +734,8 @@ class NLU:
             return make("staff")
         if item_id is None and _has(norm, comp, FOOD):
             return make("food")
+        if item_id is None and _has(norm, comp, TO_MENU) and not _has(norm, comp, RECOMMEND):
+            return make("to_menu")
 
         # 2) "아메리카노 말고 라떼"·"latte instead of americano": 버린 메뉴는 따로, 남은 메뉴로 해석
         mentions = self._mentions(comp, norm.split())
