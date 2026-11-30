@@ -112,8 +112,8 @@ max_no_speech_prob = 0.7  # Whisper가 말이 아니라고 보는 정도가 이�
 max_latency_s = 4.0       # 말이 끝나고 이보다 늦게 나온 인식 결과는 버림 (시작할 때 모델을 읽는 동안 쌓인 잡담이 8 s 늦게 처리돼 되묻기, 11/30)
 end_overlap_s = 1.0       # 로봇 말이 끝나기 이 시간 안에 시작한 대답은 바지인이 아니어도 받아들임 (HW3 A1)
 tts_cache_dir = "assets/tts_cache"
-presynthesize = true
-save_audio = false        # 손님 말소리를 logs/<실행>/audio/*.wav로 남김 (채널·모델·프롬프트 오프라인 비교용). 참가자 동의를 받은 때만      # 시작할 때 고정 문장(한/영)을 미리 합성해 디스크에 캐시
+presynthesize = true      # 시작할 때 고정 문장(한/영)을 미리 합성해 디스크에 캐시
+save_audio = false        # 손님 말소리를 logs/<실행>/audio/*.wav로 남김 (채널·모델·프롬프트 오프라인 비교용). 참가자 동의를 받은 때만
 
 [motion]
 variant = "expressive"    # expressive | neutral (HW4 변형)

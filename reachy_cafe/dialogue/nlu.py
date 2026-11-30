@@ -85,7 +85,7 @@ class Intent:
 # 한글 구절은 공백을 뺀 문자열에서 부분 일치, 영어 구절은 단어 경계로 찾는다.
 CANCEL = ["취소", "처음부터", "그만할게", "안살게", "cancel", "start over", "never mind", "nevermind"]
 # "to take out"(포장)과 "얼음 빼고"(요청사항)는 해석 전에 먼저 떼어 내므로 여기의 "take out"·"빼"에 걸리지 않는다
-REMOVE = ["빼", "삭제", "지워", "remove", "delete", "take out"]
+REMOVE = ["빼", "삭제", "지워", "없애", "remove", "delete", "take out"]
 RECOMMEND = ["추천", "뭐가맛있", "뭐마실", "뭐가좋", "골라줘", "골라주", "모르겠", "recommend", "suggest",
              "what's good", "what is good", "something good", "popular", "help me choose"]
 # 단맛 불만은 따로 둔다: "너무 달지 않은 거"·"not too sweet"처럼 부정이면 불만이 아니라 취향(LESS_SWEET)이다
@@ -195,6 +195,11 @@ _SIDE = {"왼쪽": 1, "오른쪽": -1}  # 영어 "right"는 "That's right"(맞�
 _SPLIT_RE = re.compile(r"[,，/&+]|\band\b|\bplus\b|그리고")
 # "카페라떼 2잔에 바닐라 라떼 1잔"의 "에"도 (앞이 수량·메뉴·옵션일 때만). 11/30 19:19: 바닐라 라떼 2잔으로 잘못 담겼다
 _JOIN_SUFFIX = re.compile(r"^(.+?)(이랑|랑|하고|와|과|에)$")
+_QTY_TOKEN = re.compile(r"^(?:하나|둘|셋|넷|다섯)$|^(?:한|두|세|네|다섯|[1-9])(?:잔|개|컵)$")  # 메뉴 뒤 수량 낱말 (여기서 나눈다)
+# 여러 메뉴에 공통인 옵션: "다 아이스로", "둘 다 따뜻하게", "모두 라지로", "both hot"
+_SHARED_OPT_RE = re.compile(r"(?:둘\s*다|모두|전부|(?<![가-힣])다)\s*(아이스|차갑|시원|따뜻|따듯|뜨겁|핫|라지|큰|레귤러|작은)"
+                            r"|(?:both|all)\s+(hot|iced|ice|cold|large|regular|small)")
+_SHARED_RE = re.compile(r"^(?:둘다|다|모두|전부|both|all)")  # 메뉴 없는 조각이 이 말로 시작하면 모든 메뉴의 옵션 ("다 아이스로", "both hot")
 _QTY_STEM = re.compile(r"^(?:한|두|세|네|다섯|하나|둘|셋|넷|[1-9])?(?:잔|개|컵)?$|^(?:하나|둘|셋|넷)$")
 # 메뉴를 비교하는 질문("딸기랑 바닐라 중에 뭐가 나아요?")은 여러 잔 주문이 아니다
 _QUESTION = ["뭐가", "뭐야", "뭐예요", "어떤게", "어떤거", "어때", "중에", "which", "what", "better"]
@@ -418,12 +423,13 @@ class NLU:
         메뉴 둘을 견주는 질문("딸기랑 바닐라 중에 뭐가 나아요?")이나 한 조각에 메뉴가 둘이면("아메리카노 말고 라떼") 아니다.
         """
         whole = normalize(text)
-        if "?" in text or _has(whole, compact(whole), _QUESTION):
-            return []
+        if ("?" in text or _has(whole, compact(whole), _QUESTION)) and not self.order_cue(text):
+            return []  # "딸기랑 바닐라 중에 뭐가 나아요?"는 주문이 아니다. "Could I get a mocha and …, both hot?"은 주문
         chunks: list[str] = []
         for part in _SPLIT_RE.split(text.lower()):
             current: list[str] = []
-            for token in normalize(part).split():
+            tokens = normalize(part).split()
+            for idx, token in enumerate(tokens):
                 m = _JOIN_SUFFIX.match(token)
                 stem = m.group(1) if m else ""
                 # 메뉴·수량 뒤만이 아니라 옵션 뒤의 "랑"도 나눈다: "아이스 아메리카노 레귤러랑 따뜻한 라떼"
@@ -434,9 +440,18 @@ class NLU:
                     current = []
                 else:
                     current.append(token)
+                ahead = tokens[idx + 1:idx + 3]
+                next_is_item = bool(ahead) and any(start == 0 for start, *_ in self._mentions(compact("".join(ahead)), ahead))
+                if (current and next_is_item and _QTY_TOKEN.match(re.sub(r"(?:이요|요|씩)$", "", token))
+                        and self._mentions(compact(" ".join(current)), current)):
+                    # "바닐라라떼 하나 녹차라떼 하나요": 메뉴 + 수량 뒤에 바로 다른 메뉴가 오면 나눈다. 수량 뒤에 옵션이 오면
+                    # ("아메리카노 4잔 따뜻한거 작은거 라떼…") 어느 메뉴의 옵션인지 모호하니 나누지 않는다 (LLM이 본다)
+                    chunks.append(" ".join(current))
+                    current = []
             if current:
                 chunks.append(" ".join(current))
         entries: list[dict[str, Any]] = []
+        shared: dict[str, Any] = {}
         for chunk in chunks:
             chunk_norm, notes = self._notes(chunk)
             chunk_norm, _dine = self._dine(chunk_norm)
@@ -444,6 +459,10 @@ class NLU:
             mentions = self._mentions(comp, chunk_norm.split())
             temp, size = self._temp(chunk_norm, comp), self._size(chunk_norm, comp)
             if not mentions:
+                if entries and _SHARED_RE.search(comp):
+                    # "다 아이스로", "둘 다 따뜻하게", "both hot": 모든 메뉴에 (예전: 마지막 메뉴에만)
+                    shared = {"temp": temp, "size": size}
+                    continue
                 if entries:  # 메뉴 없는 조각("라떼 하나, 아이스로")은 앞 메뉴의 옵션으로
                     last = entries[-1]
                     last["temp"] = last["temp"] or temp
@@ -462,7 +481,22 @@ class NLU:
                 # 예전에는 두 번째가 줄에 남아 다른 메뉴를 담은 뒤 품절 안내가 한 번 더 나왔다 (11/30 실제 로봇)
                 continue
             entries.append(entry)
-        return entries if len(entries) >= 2 else []
+        if len(entries) < 2:
+            return []
+        m = _SHARED_OPT_RE.search(whole)
+        if m:
+            seg = whole[m.start():m.end() + 4]  # "모두 따뜻하게": 낱말 끝까지 봐야 온도 낱말("따뜻하게")과 맞는다
+            shared = {"temp": shared.get("temp") or self._temp(seg, compact(seg)),
+                      "size": shared.get("size") or self._size(seg, compact(seg))}
+        for entry in entries:
+            entry["temp"] = entry["temp"] or shared.get("temp")
+            entry["size"] = entry["size"] or shared.get("size")
+        if "씩" in compact(whole):
+            # "카라멜 마키아또랑 바닐라 라떼 하나씩": 같은 잔 수를 모두에
+            each = next((e["qty"] for e in entries if e["qty"]), None)
+            for entry in entries:
+                entry["qty"] = entry["qty"] or each
+        return entries
 
     # ---- 슬롯 ---------------------------------------------------------------
     @staticmethod
@@ -741,7 +775,8 @@ class NLU:
         mentions = self._mentions(comp, norm.split())
         negated = self._negated(norm, comp, mentions)
         distinct = list(dict.fromkeys(m[2] for m in mentions))
-        if not negated and len(distinct) >= 2 and ("?" in text or _has(norm, comp, _QUESTION)):
+        if (not negated and len(distinct) >= 2 and ("?" in text or _has(norm, comp, _QUESTION))
+                and not self.order_cue(text)):
             # "딸기랑 바닐라 중에 뭐가 나아요?": 주문이 아니라 둘 중 추천해 달라는 질문
             return make("compare", candidates=distinct, prefs=self._prefs(norm, comp))
         if negated:

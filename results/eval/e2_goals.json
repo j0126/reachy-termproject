@@ -1,0 +1,19 @@
+{
+  "_about": "E2 과제 카드의 정답 주문 (docs/e2_task_cards.md). tools/analyze_logs.py --goals 가 order.done의 lines와 비교한다. item \"$alt\" = 로봇이 품절 대안으로 권한 메뉴 중 하나. temp·size가 null이면 상관없음.",
+  "E2-1": {"name": "한 잔", "card": "아이스 아메리카노 라지 1잔",
+           "lines": [{"item": "americano", "qty": 1, "temp": "ice", "size": "large"}]},
+  "E2-2": {"name": "옵션 대화", "card": "카페라떼 1잔 (메뉴 이름만 말하고, 로봇이 묻는 대로 따뜻하게·레귤러)",
+           "lines": [{"item": "latte", "qty": 1, "temp": "hot", "size": "regular"}]},
+  "E2-3": {"name": "여러 메뉴", "card": "카페라떼 아이스 레귤러 2잔 + 바닐라 라떼 따뜻한 라지 1잔 (한 문장으로)",
+           "lines": [{"item": "latte", "qty": 2, "temp": "ice", "size": "regular"},
+                     {"item": "vanilla_latte", "qty": 1, "temp": "hot", "size": "large"}]},
+  "E2-4": {"name": "품절 회복", "card": "아인슈페너 1잔 → (품절) → 로봇이 권하는 메뉴 중 하나로, 아이스 레귤러",
+           "setup": "오퍼레이터 패널 재고에서 아인슈페너를 끈다",
+           "lines": [{"item": "$alt", "qty": 1, "temp": "ice", "size": "regular"}]},
+  "E2-5": {"name": "영어", "card": "Iced latte, large, 1잔 (영어로)",
+           "lines": [{"item": "latte", "qty": 1, "temp": "ice", "size": "large"}]},
+  "E2-6": {"name": "고치기", "card": "아메리카노 아이스 레귤러 1잔을 담고, 장바구니 확인 때 3잔으로 바꿔서 결제",
+           "lines": [{"item": "americano", "qty": 3, "temp": "ice", "size": "regular"}]},
+  "E2-7": {"name": "옆 사람 잡담", "card": "E2-1과 같은 주문. 일행이 옆에서 메뉴 이름이 섞인 잡담을 두 번",
+           "lines": [{"item": "americano", "qty": 1, "temp": "ice", "size": "large"}]}
+}

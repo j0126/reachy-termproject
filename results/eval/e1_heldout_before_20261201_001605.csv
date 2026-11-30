@@ -1,0 +1,101 @@
+﻿id,category,context,lang,text,gold,R_label,R,R_ms,L_label,L,L_ms,RL_label,RL,RL_llm,RL_ms
+n001,C1,menu,ko,아이스 아메리카노 하나요,order,order,correct,12.56,order,correct,2037,order,correct,False,13
+n002,C1,menu,ko,음.. 따뜻한 카페라떼 큰 사이즈로 하나 주세요,order,order,correct,0.93,order,correct,1726,order,correct,False,1
+n003,C1,menu,ko,바닐라라떼 두잔이요,order,order,correct,0.46,order,correct,1717,order,correct,False,0
+n004,C1,menu,ko,어 그 카라멜마끼아또 있죠 그거 아이스로 라지 하나 줘요,order,order,correct,0.71,order,correct,1769,order,correct,False,1
+n005,C1,menu,ko,카페 모카 한 잔이요,order,order,correct,0.48,order,correct,1664,order,correct,False,0
+n006,C1,menu,ko,아인슈페너 따뜻하게 작은걸로 하나 주세요,order,order,correct,0.55,order,correct,1717,order,correct,False,1
+n007,C1,menu,ko,자몽허니티 아이스로 세 잔 주실래요,order,order,correct,0.55,order,correct,1769,order,correct,False,1
+n008,C1,menu,ko,음 저는 캐모마일티 하나 주세요,order,order,correct,0.54,order,wrong,1705,order,correct,False,1
+n009,C1,menu,ko,딸기라떼 그란데 사이즈로 두 개,order,order,correct,0.54,order,correct,1732,order,correct,False,1
+n010,C1,menu,ko,녹차라떼 되죠? 그거 뜨거운 걸로 한잔 할게요,order,order,correct,0.42,order,correct,1756,order,correct,False,0
+n011,C1,menu,ko,히비스커스 티 톨 사이즈로 하나 부탁드려요,order,order,correct,0.57,order,correct,1773,order,correct,False,1
+n012,C1,menu,ko,그 아아 하나만 빨리 주세요,order,order,correct,0.58,order,correct,1702,order,correct,False,1
+n013,C2,options,ko,아이스요,option,option,correct,1.82,option,correct,1801,option,correct,False,2
+n014,C2,options,ko,따뜻하게 주세요,option,option,correct,0.56,option,correct,1821,option,correct,False,1
+n015,C2,options,ko,큰 걸로요,option,option,correct,0.5,unknown,reask,1794,option,correct,False,0
+n016,C2,options,ko,음 작은거,option,option,correct,0.63,option,correct,1754,option,correct,False,1
+n017,C2,options,ko,차갑게 해 주세요,option,option,correct,0.59,option,correct,1782,option,correct,False,1
+n018,C2,options,ko,라지로 할게,option,option,correct,0.55,option,correct,1740,option,correct,False,1
+n019,C2,options,ko,어.. 핫으로 주세요,option,option,correct,0.58,option,correct,1790,option,correct,False,1
+n020,C2,options,ko,그냥 기본으로 주세요,option,option,correct,0.62,option,correct,1809,option,correct,False,1
+n021,C2,options,ko,시원한 걸로요 얼음 넣어서,option,option,correct,0.68,option,correct,1802,option,correct,False,1
+n022,C2,options,ko,그란데요 그란데,option,option,correct,0.55,option,correct,1100,option,correct,False,1
+n023,C2,options,ko,아이스로 하고 사이즈는 큰 거로 해주세요,option,option,correct,0.75,option,correct,1817,option,correct,False,1
+n024,C2,options,ko,레귤러 사이즈요,option,option,correct,0.58,option,correct,1769,option,correct,False,1
+n025,C3,menu,ko,아이스 아메리카노 두 잔이랑 따뜻한 카페라떼 하나 주세요,order,order,correct,0.52,order,correct,2253,order,correct,False,1
+n026,C3,menu,ko,바닐라라떼 하나 녹차라떼 하나요,order,order,wrong,0.53,order,correct,2380,order,correct,True,2381
+n027,C3,menu,ko,"음 딸기라떼 큰거 하나하고 캐모마일 작은 거 하나, 그리고 아아 하나요",order,order,correct,0.64,order,wrong,2994,order,correct,False,1
+n028,C3,menu,ko,카페모카 아이스로 두개랑 아인슈페너 하나 줘,order,order,correct,0.45,order,correct,2300,order,correct,False,0
+n029,C3,menu,ko,자몽허니티 따뜻한거 하나랑 히비스커스 아이스 라지로 하나요,order,order,correct,0.51,order,correct,2360,order,correct,False,1
+n030,C3,menu,ko,어 라떼 세 잔이랑 아메리카노 한 잔이요 다 아이스로,order,order,wrong,0.49,order,correct,2277,order,wrong,False,0
+n031,C3,menu,ko,카라멜 마키아또랑 바닐라 라떼 하나씩 주세요,order,order,wrong,0.66,order,correct,2370,order,wrong,False,1
+n032,C3,menu,ko,"따아 하나, 녹차라떼 아이스 하나, 딸기라떼 하나 이렇게 주세요",order,order,wrong,0.57,order,wrong,2928,order,wrong,False,1
+n033,C3,menu,ko,따뜻한 아인슈페너 큰 사이즈 하나랑 카페모카 작은 거 두 잔,order,order,correct,0.51,order,correct,2349,order,correct,False,1
+n034,C3,menu,ko,저기요 히비스커스티 두 잔이랑요 음 캐모마일 하나 그리고 자몽 허니 티 하나 주세요,order,order,wrong,0.79,order,correct,2916,order,correct,True,2917
+n035,C4,cart,ko,아메리카노 두 잔으로 바꿔 주세요,edit,edit,correct,1.36,unknown,reask,1688,edit,correct,False,1
+n036,C4,cart,ko,아 그거 큰 사이즈로 바꿔줘,edit,edit,correct,0.96,unknown,reask,1790,edit,correct,False,1
+n037,C4,cart,ko,카페모카는 빼 주세요,remove,remove,correct,0.53,edit,wrong,1873,remove,correct,False,1
+n038,C4,cart,ko,녹차라떼는 한 잔만 할게요,edit,edit,correct,0.57,edit,correct,1812,edit,correct,False,1
+n039,C4,cart,ko,아메리카노 하나 더 추가해 주세요,edit,edit,correct,0.58,edit,correct,1651,edit,correct,False,1
+n040,C4,cart,ko,음 히비스커스는 따뜻한 걸로 바꿀래요,edit,edit,correct,0.58,unknown,reask,1790,edit,correct,False,1
+n041,C4,cart,ko,마끼아또는 취소할게요 그건 빼고 주세요,remove,remove,correct,0.58,edit,wrong,1886,remove,correct,False,1
+n042,C4,cart,ko,딸기라떼 라지로 해주시고요 나머진 그대로요,edit,edit,correct,0.59,unknown,reask,1803,edit,correct,False,1
+n043,C4,cart,ko,아 라떼 두 개 말고 세 개요,edit,edit,correct,0.74,unknown,reask,1685,edit,correct,False,1
+n044,C4,cart,ko,바닐라 라떼 없애 주세요 그거 안 먹을래,remove,edit,wrong,0.61,edit,wrong,1882,edit,wrong,False,1
+n045,C5,recommend,ko,음 뭐가 맛있어요?,recommend,recommend,correct,0.52,recommend,correct,668,recommend,correct,False,1
+n046,C5,recommend,ko,카페인 없는 걸로 추천해 주세요,recommend,recommend,correct,0.69,recommend,correct,1039,recommend,correct,False,1
+n047,C5,recommend,ko,너무 달지 않은 거 마시고 싶은데,recommend,recommend,correct,0.71,recommend,correct,706,recommend,correct,False,1
+n048,C5,recommend,ko,달달한 거 땡기는데 뭐 있어?,recommend,recommend,correct,0.68,recommend,correct,712,recommend,correct,False,1
+n049,C5,recommend,ko,상큼한 거 없나요,recommend,recommend,correct,0.61,recommend,correct,707,recommend,correct,False,1
+n050,C5,recommend,ko,아 쓴 건 별로예요 좀 부드러운 걸로요,recommend,recommend,correct,1.13,recommend,correct,1056,recommend,correct,False,1
+n051,C5,recommend,ko,음 그거 말고 다른 거 추천해 줘,recommend,recommend,correct,0.89,recommend,correct,1050,recommend,correct,False,1
+n052,C5,recommend,ko,오늘 좀 추워서 따뜻한 게 좋겠는데요,recommend,recommend,correct,1.43,option,wrong,1873,recommend,correct,False,1
+n053,C5,recommend,ko,시원한 거 아무거나 하나 골라 줄래?,recommend,recommend,correct,0.86,recommend,correct,1159,recommend,correct,False,1
+n054,C5,recommend,ko,아뇨 그건 너무 달아요 덜 단 걸로요,recommend,recommend,correct,0.75,recommend,correct,1063,recommend,correct,False,1
+n055,C5,recommend,ko,커피 말고 차 종류 중에 뭐가 괜찮아요?,recommend,recommend,correct,0.6,recommend,correct,696,recommend,correct,False,1
+n056,C5,recommend,ko,아인슈페너가 뭐예요? 처음 들어보는데,explain,explain,correct,0.39,other,wrong,680,explain,correct,False,0
+n057,C6,cart,ko,네 그렇게 해주세요,checkout,checkout,correct,1.76,checkout,correct,1047,checkout,correct,False,2
+n058,C6,cart,ko,결제할게요,checkout,checkout,correct,0.56,checkout,correct,1009,checkout,correct,False,1
+n059,C6,cart,ko,응 맞아,checkout,checkout,correct,0.62,checkout,correct,1020,checkout,correct,False,1
+n060,C6,cart,ko,아니요 잠깐만요,deny,deny,correct,0.63,deny,correct,1024,deny,correct,False,1
+n061,C6,recommend,ko,오 좋아요 그걸로 할게요,confirm,confirm,correct,3.28,confirm,correct,1704,confirm,correct,False,3
+n062,C6,recommend,ko,음.. 아니요 괜찮아요,recommend,recommend,correct,0.61,recommend,correct,1002,recommend,correct,False,1
+n063,C6,cart,ko,네네 카드로 결제할게요,checkout,checkout,correct,0.72,checkout,correct,2336,checkout,correct,False,1
+n064,C6,cart,ko,아 그냥 다 취소해 주세요 안 살래요,cancel,cancel,correct,0.78,cancel,correct,1108,cancel,correct,False,1
+n065,C6,recommend,ko,그래 그거 줘,confirm,confirm,correct,0.6,order,wrong,1781,confirm,correct,False,1
+n066,C6,cart,ko,어 아니요 아직이요,deny,deny,correct,0.64,deny,correct,687,deny,correct,False,1
+n067,C7,menu,en,Can I get an iced americano please?,order,order,correct,0.44,order,correct,1665,order,correct,False,0
+n068,C7,menu,en,Two large hot lattes.,order,order,correct,0.48,order,correct,1781,order,correct,False,0
+n069,C7,menu,en,"Uh, I'll have a small strawberry latte",order,order,correct,0.75,order,wrong,1719,order,correct,False,1
+n070,C7,options,en,"Iced, please.",option,option,correct,1.76,option,correct,1749,option,correct,False,2
+n071,C7,options,en,Make it a large.,option,option,correct,0.66,option,correct,1784,option,correct,False,1
+n072,C7,options,en,"Um, the warm one I guess",option,option,correct,0.86,option,correct,1772,option,correct,False,1
+n073,C7,menu,en,One chamomile tea and two iced green tea lattes,order,order,correct,0.52,order,correct,2352,order,correct,False,1
+n074,C7,menu,en,"Could I get a mocha and an einspanner, both hot?",order,recommend,wrong,0.42,order,correct,2313,recommend,wrong,False,0
+n075,C7,cart,en,Yeah that's right,checkout,checkout,correct,0.72,checkout,correct,1007,checkout,correct,False,1
+n076,C7,cart,en,I'd like to pay now,checkout,checkout,correct,0.72,checkout,correct,1026,checkout,correct,False,1
+n077,C7,recommend,en,No thanks,recommend,recommend,correct,0.58,recommend,correct,1051,recommend,correct,False,1
+n078,C7,recommend,en,"Sure, I'll take that one",confirm,confirm,correct,0.83,order,wrong,1683,confirm,correct,False,1
+n079,C8,menu,ko,야 너 뭐 마실 거야? 난 아직 모르겠어,ignore,recommend,wrong,0.59,ignore,correct,790,recommend,wrong,False,1
+n080,C8,menu,ko,아 어제 갔던 데 아메리카노 진짜 맛없었잖아 기억나?,ignore,order,wrong,0.46,ignore,correct,803,order,wrong,False,0
+n081,C8,cart,ko,아니 엄마가 자꾸 전화해서 아니 그게 아니라고 몇 번을 말해,ignore,deny,wrong,0.98,ignore,correct,1075,ignore,correct,True,1076
+n082,C8,options,ko,근데 오늘 진짜 덥다 그치? 밖에 완전 찜통이던데,ignore,unknown,reask,1.83,ignore,correct,1064,ignore,correct,True,1066
+n083,C8,menu,ko,내가 쏠게 너 결제하지 마 진짜로,ignore,checkout,wrong,0.76,ignore,correct,796,checkout,wrong,False,1
+n084,C8,menu,ko,걔는 맨날 바닐라 라떼만 마시더라 질리지도 않나 봐,ignore,order,wrong,0.68,ignore,correct,809,order,wrong,False,1
+n085,C8,recommend,ko,너 카페인 끊었다며 근데 왜 또 커피 마시려고 해,ignore,recommend,wrong,0.87,ignore,correct,845,recommend,wrong,False,1
+n086,C8,cart,ko,네 엄마 저 지금 카페라 금방 들어갈게요 네네,ignore,checkout,wrong,0.91,ignore,correct,1066,checkout,wrong,False,1
+n087,C8,menu,en,"Dude, I don't know, last time I had the mocha here it was way too sweet",ignore,recommend,wrong,1.09,ignore,correct,802,ignore,correct,True,803
+n088,C8,menu,en,"No way, you paid last time, let me get this one",ignore,order,wrong,1.19,ignore,correct,813,order,wrong,False,1
+n089,C8,options,ko,야 여기 라지 사이즈 엄청 크더라 아까 옆 테이블 사람 들고 있는 거 봤어?,ignore,option,wrong,0.82,ignore,correct,1068,ignore,correct,True,1069
+n090,C8,menu,ko,딸기라떼 먹고 싶다던 애가 누구였지? 지민이였나,ignore,order,wrong,0.46,ignore,correct,816,order,wrong,False,0
+n091,C9,menu,ko,혹시 여기 두유로 바꿀 수 있어요? 제가 우유 알레르기가 있어서요,staff,staff,correct,0.45,ignore,wrong,808,ignore,wrong,True,809
+n092,C9,menu,ko,현금으로 계산해도 돼요?,staff,staff,correct,0.35,ignore,wrong,788,staff,correct,False,0
+n093,C9,cart,ko,쿠폰 있는데 이거 어디다 찍어요?,staff,staff,correct,0.37,ignore,wrong,697,staff,correct,False,0
+n094,C9,menu,ko,아까 주문한 거 잘못 나와서요 환불 좀 받고 싶은데,staff,staff,correct,0.65,ignore,wrong,814,staff,correct,False,1
+n095,C9,menu,ko,저 화장실이 어디예요?,staff,staff,correct,0.32,ignore,wrong,1025,staff,correct,False,0
+n096,C9,menu,ko,와이파이 비번 뭐예요?,staff,staff,correct,0.34,ignore,wrong,784,staff,correct,False,0
+n097,C9,menu,ko,저기 직원분 좀 불러 주실 수 있어요?,staff,staff,correct,0.41,ignore,wrong,809,staff,correct,False,0
+n098,C9,menu,ko,케이크 같은 건 안 팔아요?,food,food,correct,0.38,ignore,wrong,787,food,correct,False,0
+n099,C9,recommend,ko,음료랑 같이 먹을 빵 같은 거 있어요?,food,food,correct,0.42,ignore,wrong,831,food,correct,False,0
+n100,C9,menu,en,Is there anything with nuts in the caramel macchiato? I have a nut allergy,staff,staff,correct,0.27,ignore,wrong,861,ignore,wrong,True,861
