@@ -53,6 +53,7 @@ def test_s2_hesitation_recommendation_loop_in_english(h: Harness) -> None:
 
 
 def test_s3_sold_out_pause_resume_and_second_person(h: Harness) -> None:
+    h.fsm.features["multi_person_prompt"] = True        # 두 번째 사람 안내는 11/30 19:19 뒤 기본 끔 (켰을 때의 동작)
     h.human("ENGAGED")
     h.say("아인슈페너 주세요")
     assert h.state == "SOLD_OUT"
@@ -111,6 +112,7 @@ def test_s3_live_script_with_the_staff_scene(h: Harness) -> None:
 
 
 def test_two_people_at_start_need_touch_confirmation(h: Harness) -> None:
+    h.fsm.features["multi_person_prompt"] = True        # 11/30 19:19 뒤 기본 끔 (켰을 때의 동작)
     h.human("AMBIGUOUS")
     assert h.state == "GREET" and h.overlay == "ONE_AT_A_TIME"
     h.touch("start")

@@ -242,3 +242,7 @@ html[lang="en"] .feature .name { font-size: 5cqw; }
 
 /* Pi 키오스크(?device=pi): 터치가 마우스로 들어와 누른 자리에 커서가 남으므로 숨긴다 */
 .on-pi, .on-pi * { cursor: none !important; }
+
+/* 로봇이 화면을 볼 때 그 부분을 반짝 (app.js applyCue) */
+.cue { animation: cue 0.75s ease-in-out 2; border-radius: 2cqw; }
+@keyframes cue { 0%, 100% { box-shadow: 0 0 0 0 rgba(232,119,46,0); } 50% { box-shadow: 0 0 0 1.6cqw rgba(232,119,46,.55); } }

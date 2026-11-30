@@ -287,3 +287,113 @@ def test_repeating_an_item_already_in_the_cart_is_not_a_second_order(h: Harness)
     assert h.state == "CART" and h.out.last_say().say == "cart_unchanged"
     h.say("아메리카노 하나 더")
     assert sum(l.qty for l in h.fsm.session.cart.lines) == 2
+
+
+# ---- 11/30 19:19 시연: 여러 명·옆 대화·말로 언어 바꾸기 -----------------------------------------
+def test_second_person_gets_no_spoken_intervention_by_default(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("아이스 아메리카노")
+    before = h.out.says()[:]
+    h.human("AMBIGUOUS")                                # 일행이 옆에 섬
+    assert h.out.says() == before                       # 예전: "지금은 이분 주문을 먼저 도와드릴게요."
+    assert "busy_with_other" not in h.out.says()
+
+
+def test_two_people_at_the_kiosk_are_greeted_normally(h: Harness) -> None:
+    h.cues(zone="personal")
+    h.human("AMBIGUOUS")
+    assert h.state == "GREET" and h.overlay == "NONE"   # 예전: "한 분씩… 시작 버튼을 눌러 주세요"
+    assert "one_at_a_time" not in h.out.says()
+
+
+def test_the_customer_who_started_is_locked_as_primary(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("아이스 아메리카노")
+    assert h.locked >= 1                                # 옆에 일행이 서도 이 손님을 계속 본다
+
+
+def test_served_customer_is_not_greeted_again_when_approach_flickers(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("아이스 아메리카노 레귤러")
+    h.say("네")
+    h.card("in")
+    h.advance(2.2)
+    h.card("out")
+    assert h.state == "DONE"
+    h.advance(9.0)
+    assert h.state == "IDLE"
+    greets = h.out.says().count("greet")
+    h.human("AMBIGUOUS")
+    h.cues(zone="personal", approaching=True)            # 일행 때문에 얼굴 크기가 흔들려 '다가옴'으로 보임
+    h.human("ENGAGED")
+    assert h.state == "IDLE" and h.out.says().count("greet") == greets   # 예전: 4초 만에 다시 고개 숙여 인사
+
+
+def test_menu_names_said_while_looking_away_are_side_talk(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.touch("start")
+    h.cues(zone="personal", attention="away")
+    h.say("카페모카, 아인슈페모카, 아인슈페모카")        # 일행끼리의 말 (실제 로그)
+    assert h.state == "MENU"
+    h.say("카페모카 하나 주세요")                        # 주문 단서가 있으면 딴 곳을 봐도 주문
+    assert h.state == "OPTIONS"
+
+
+def test_llm_is_asked_for_a_multi_order_even_when_looking_away(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.touch("start")
+    h.cues(zone="personal", attention="away")
+    assert h.fsm.llm_request("아메리카노 4잔 따뜻한거 작은거 라떼 시원한거 작은거 3잔") is not None
+    assert h.fsm.llm_request("이렇게 막 저장되네 한 번 지인인데") is None     # 딴 곳을 보며 한 못 알아들은 말
+
+
+def test_no_llm_after_the_order_is_done(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("아이스 아메리카노 레귤러")
+    h.say("네")
+    h.card("in")
+    h.advance(2.2)
+    h.card("out")
+    assert h.state == "DONE" and h.fsm.llm_request("간단하게 뭐...") is None   # 예전: 추천 요청이 됐다
+
+
+def test_multi_order_joined_with_e(nlu: NLU) -> None:
+    items = nlu.parse("카페라떼 2잔에 바닐라 라떼 1잔.", "menu").items     # 실제 로그: 바닐라 라떼 2잔이 됐다
+    assert [(e["item"], e["qty"]) for e in items] == [("latte", 2), ("vanilla_latte", 1)]
+    assert nlu.parse("아메리카노에 샷 추가", "menu").notes == ["extra_shot"]
+
+
+@pytest.mark.parametrize("text, yes", [("시청할까? 그래도.", False), ("그래서 뭐", False), ("그래", True), ("그래요", True),
+                                       ("그래 좋아", True)])
+def test_geurae_do_is_not_yes(nlu: NLU, text: str, yes: bool) -> None:
+    assert (nlu.parse(text, "cart").name == "confirm") is yes
+
+
+@pytest.mark.parametrize("text, staff", [("아마 와이파이 문제인 것 같긴 한데 이 정도는.", False),
+                                         ("와이파이 비번 알려주세요", True), ("화장실 어디예요?", True),
+                                         ("땅콩 알레르기가 있는데", True)])
+def test_staff_only_for_questions_or_requests(nlu: NLU, text: str, staff: bool) -> None:
+    assert (nlu.parse(text, "options").name == "out_of_scope") is staff
+
+
+@pytest.mark.parametrize("text, lang", [("잉글, 잉글.", "en"), ("영어로 해줘", "en"), ("English please", "en"),
+                                        ("한국어로 바꿔 주세요", "ko")])
+def test_language_by_voice(h: Harness, text: str, lang: str) -> None:
+    h.human("ENGAGED")
+    if lang == "ko":
+        h.touch("lang", lang="en")
+    h.say(text)
+    assert h.fsm.lang == lang
+
+
+def test_long_side_talk_about_english_does_not_switch(nlu: NLU) -> None:
+    assert nlu.parse("영어로 하는 건 좋으려나요? 영어로 하는 게...", "done").name != "set_lang"
+
+
+def test_picking_a_sold_out_alternative_gets_success_not_approve(h: Harness) -> None:
+    h.human("ENGAGED")
+    h.say("아인슈페너 주세요")
+    before = len(h.out.acts)
+    h.say("바닐라 라떼로 줘")
+    new = h.out.acts[before:]
+    assert "approve" not in [a.gesture for a in new] and "success" in [a.motion for a in new]

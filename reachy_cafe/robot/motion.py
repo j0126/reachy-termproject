@@ -227,7 +227,7 @@ class MotionPlayer(MotionService):
         # 경우만 다시 겨눈다. 고개를 옆으로 돌리는 자세(생각)를 하는 동안도 같다
         self.posture_settle = float(cfg.get("gaze_posture_settle_s", 1.0))
         self.user_refind = math.radians(float(cfg.get("gaze_user_refind_deg", 12.0)))
-        self.glance_fraction = float(cfg.get("gaze_glance_fraction", 0.6))
+        self.glance_fraction = float(cfg.get("gaze_glance_fraction", 1.0))
         # 카드 슬롯 안내도 끝까지 보지 않고 이 비율만큼: 손님을 올려다보던 자세에서 슬롯(아래 18°·왼쪽 42°)까지 0.5 s에
         # 고개와 몸통이 크게 휙 돌아가 '포스기를 쳐다보는' 것처럼 어색했다 (11/29 21:11 시연)
         self.slot_glance_fraction = float(cfg.get("slot_glance_fraction", 0.7))

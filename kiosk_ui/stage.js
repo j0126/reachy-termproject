@@ -8,7 +8,6 @@
   const ATTN = { none: "-", robot: "로봇을 봄", screen: "화면을 봄", away: "딴 곳을 봄" };
   const ACTIVITY = { idle: "대기 중", listening: "듣는 중", thinking: "생각 중", speaking: "말하는 중" };
   const GAZE = { user: "손님", screen: "화면", slot: "카드 슬롯", wander: "둘러보기", still: "고정" };
-  const LED = { off: "꺼짐", on: "켜짐", blink: "깜빡임" };
   const STEP_OF = {
     "speech.start": "sense", "speech.utterance": "sense", touch: "sense", card: "sense", "human.cues": "sense",
     nlu: "interp", "human.state": "interp",
@@ -51,7 +50,7 @@
     $("overlay").style.display = $("overlay").textContent ? "" : "none";
     $("lang").textContent = s.lang === "en" ? "English" : "한국어";
     const f = s.features || {};
-    const condB = f.motion && f.gaze && f.status_strip && f.slot_led;
+    const condB = f.motion && f.gaze && f.status_strip;  // 슬롯 LED는 달지 않았다 (조건 표시에서도 뺌)
     $("condition").textContent = condB ? "조건 B · Reachy Café" : "조건 A · Voice + Screen";
     const tr = s.trial || {};
     $("trial").textContent = tr.participant ? `${tr.participant} · ${tr.task}` : "";
@@ -87,7 +86,6 @@
     $("said").textContent = st.said || "";
     $("plan").textContent = st.plan || "-";
     $("activity").textContent = ACTIVITY[st.activity] || st.activity || "-";
-    $("led").textContent = LED[st.led] || st.led || "-";
     if (st.activity === "listening") light("observe");
   }
 

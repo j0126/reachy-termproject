@@ -85,10 +85,10 @@ def test_thinking_posture_reverts_when_no_reply_comes(cfg: dict[str, Any], menu:
 def test_screen_glance_only_for_lines_about_the_screen(cfg: dict[str, Any], menu: Menu) -> None:
     async def run() -> list[Any]:
         behavior, _robot, _hub, records = make(cfg, menu)
-        behavior.perform(Act("ask", say="ask_temp", glance="screen", listen="open"))   # 질문: 손님을 보고
+        behavior.perform(Act("ask", say="ask_temp", screen="options", glance="screen", listen="open"))   # 질문: 손님을 보고
         await asyncio.sleep(0.5)
         behavior._last_glance = -1e9
-        behavior.perform(Act("menu", say="menu_prompt", glance="screen", listen="open"))  # "화면에서 골라 주세요"
+        behavior.perform(Act("menu", say="menu_prompt", screen="menu", glance="screen", listen="open"))  # "화면에서 골라 주세요"
         await asyncio.sleep(0.5)
         return _records(records, "robot.glance", "target")
 

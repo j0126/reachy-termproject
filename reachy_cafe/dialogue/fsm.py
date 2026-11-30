@@ -145,6 +145,7 @@ class InteractionManager:
         # 주문을 마친 손님이 아직 앞에 있음: 같은 사람에게 다시 고개 숙여 인사하지 않는다.
         # 화면에서 사라지거나(ABSENT) 새로 다가오는 사람이 보이거나(approaching) 터치·말이 있으면 풀린다
         self.served = False
+        self.served_t = -math.inf  # 주문을 마친 시각: 그 뒤 잠깐의 '다가옴'으로는 새 손님으로 보지 않는다
         self.device_lost = False  # 카드 슬롯 에이전트가 연결됐다가 끊김 (처음부터 없으면 오퍼레이터가 카드를 흉내 내는 개발 모드)
         self._last_say: dict[str, Any] | None = None  # "다시 말해 주세요"에 그대로 반복할 직전 말
 
@@ -368,7 +369,7 @@ class InteractionManager:
         self._act("idle", screen="attract", data={}, clear_overlay=True, posture="neutral", gaze="wander",
                   led="off", plan="waiting", interrupt=True, notice="none", reset_captions=True)
         self.out.set_idle(True)
-        if self.served and self.human in HERE:
+        if self.served and self.human in HERE | {AMBIGUOUS}:
             self._idle_presence(now)  # 주문번호를 받은 손님이 그대로 서 있으면 지루함 모션 대신 바라보기
 
     def _enter_greet(self, now: float, quiet: bool = False, **kw: Any) -> None:
@@ -491,6 +492,7 @@ class InteractionManager:
         number = self.counter.next()
         session.order_number = number
         self.served = True  # 이 손님이 그대로 서 있어도 대기 화면에서 다시 인사하지 않는다
+        self.served_t = now
         self.log.log("order.done", number=number, total=session.cart.total(self.menu),
                      lines=[line.to_dict() for line in session.cart.lines],
                      duration_s=round(now - session.started, 2), lang=session.lang, dine=session.dine)
@@ -541,12 +543,16 @@ class InteractionManager:
         if self.state == S.GREET:
             if state == ABSENT:
                 self._enter(S.IDLE, now)
-            elif state == AMBIGUOUS and self.overlay == Ov.NONE:
+            elif state == AMBIGUOUS and self.overlay == Ov.NONE and self.features.get("multi_person_prompt"):
                 self._set_overlay(Ov.ONE_AT_A_TIME, now)
             elif state == NO_RESPONSE:
                 self._on_no_response(now)  # 인사 뒤 망설임 → 메뉴로 이끌기
             return
         if state == AMBIGUOUS:
+            # 기본: 아무 말도 하지 않는다. 일행과 함께 온 손님에게 "지금은 이분 주문을 먼저 도와드릴게요"는 어색했고, 품절 안내와
+            # 겹쳐 두 말이 한꺼번에 나왔다 (11/30 19:19: 347 s에 '여러 명' 28번). 먼저 온 손님을 계속 본다 (주 사용자 고정)
+            if not self.features.get("multi_person_prompt"):
+                return
             session = self.session
             # 세션마다 한 번만 (예전: 30초마다. 옆에 서 있는 일행·팀원에게 거듭 말했다). 질문을 기다리던 중이면 안내 뒤에
             # 그 질문을 다시 한다: 사이즈 질문 직후 끼어든 안내에 질문이 묻혀 대답을 기다리기만 했다 (11/29)
@@ -721,8 +727,9 @@ class InteractionManager:
     def llm_request(self, text: str) -> dict[str, Any] | None:
         """이 말을 LLM에 맡길지. 규칙이 못 알아들었거나, 여러 메뉴를 말했는데 규칙이 하나만 잡았을 때만.
         대기 중·일시정지·다른 곳을 보며 한 말·아무도 없을 때는 묻지 않는다 (잡담에 LLM을 쓰지 않는다)."""
-        if (not text.strip() or self.state == S.IDLE or self.session is None
-                or self.overlay in (Ov.PAUSED, Ov.ONE_AT_A_TIME) or self.cues.get("attention") == "away"
+        # 주문을 마친 뒤(DONE)의 말은 LLM에 묻지 않는다: 일행끼리의 "간단하게 뭐…"가 추천 요청이 됐다 (11/30 19:19)
+        if (not text.strip() or self.state in (S.IDLE, S.DONE) or self.session is None
+                or self.overlay in (Ov.PAUSED, Ov.ONE_AT_A_TIME)
                 or self.human not in HERE | {AMBIGUOUS, UNCERTAIN}):
             return None
         if only_fillers(text):
@@ -730,6 +737,10 @@ class InteractionManager:
         rule = self.nlu.parse(text, CONTEXT[self.state])
         missed_multi = rule.name == "order_item" and not rule.items and self.nlu.distinct_items(text) >= 2
         if rule.name != "unknown" and not missed_multi:
+            return None
+        if self.cues.get("attention") == "away" and not missed_multi:
+            # 딴 곳을 보며 한 못 알아들은 말은 잡담. 단, 여러 메뉴를 말했는데 규칙이 하나만 잡은 주문은 규칙 결과를 그대로
+            # 받게 되므로 LLM에 묻는다 ("카페라떼 2잔에 바닐라 라떼 1잔"이 바닐라 라떼 2잔이 됐다, 11/30 19:19)
             return None
         return {"text": text, "situation": self._situation(), "state": str(self.state),
                 "session": id(self.session), "rule": rule.name}
@@ -743,7 +754,11 @@ class InteractionManager:
         gesture = None
         if intent.name == "order_item":
             ids = [e["item"] for e in intent.items] or [intent.item]
-            if any((m := self.menu.get(i)) is not None and m.in_stock for i in ids):
+            session = self.session
+            alt = (self.state == S.SOLD_OUT and session is not None and intent.item in session.alternatives)
+            if alt:
+                gesture = None  # 품절 대안을 고름: 곧 Success 모션이 '좋아요'를 대신한다 (같이 나오면 좋아요가 묻혔다)
+            elif any((m := self.menu.get(i)) is not None and m.in_stock for i in ids):
                 gesture = "approve"
         elif intent.name in ("edit_lines", "change_qty"):
             gesture = "approve"
@@ -783,6 +798,7 @@ class InteractionManager:
     def _on_utterance(self, text: str, now: float, intent: Intent | None = None) -> None:
         if not text.strip():
             return
+        from_llm = intent is not None
         if self.overlay in (Ov.PAUSED, Ov.ONE_AT_A_TIME):
             context = "paused"
         elif self.overlay == Ov.DETAIL:
@@ -804,6 +820,12 @@ class InteractionManager:
             # 일시정지를 풀지 않는다. 주문 말("라떼 주세요", "네")은 카메라가 놓친 손님일 수 있으니 받지만,
             # 잡담에 섞인 "직원"·"화장실" 같은 말로 직원을 부르지는 않는다
             self.log.log("speech.ignored", reason="nobody_present", text=text)
+            return
+        if (intent.name == "order_item" and not from_llm and self.cues.get("attention") == "away"
+                and not self.nlu.order_cue(text)):
+            # 딴 곳(일행)을 보며 메뉴 이름만 늘어놓은 말: "카페모카, 아인슈페모카, 아인슈페모카" (11/30 19:19, 인사 직후
+            # 주문이 시작됐다). 주문 단서(수량·옵션·"주세요")가 있으면 손님의 주문으로 받는다
+            self.log.log("speech.ignored", reason="not_addressed", text=text)
             return
         if intent.name == "unknown" and only_fillers(text):
             self.log.log("speech.ignored", reason="filler", text=text)  # "어."·"음": 되묻지 않고 기다린다
@@ -914,6 +936,9 @@ class InteractionManager:
             return
         if intent.name == "repeat":
             self._repeat_last(now)  # 직전 말을 그대로 (예전에는 상태의 다음 질문 "다른 메뉴를…"을 했다)
+            return
+        if intent.name == "set_lang":
+            self.set_lang(str(intent.reason), now)  # "영어로 해줘"·"잉글리시": 화면의 언어 버튼과 같게
             return
         if intent.name == "hello" and self.state != S.GREET:
             # 주문 중의 "안녕!": 하던 질문(긴 장바구니 문장 등)을 처음부터 다시 읽지 않고 끄덕이며 기다린다 (11/30)
@@ -1198,6 +1223,9 @@ class InteractionManager:
         self._session_seq += 1
         self.session = Session(id=self._session_seq, lang=self.lang, started=now)
         self.log.log("session.start", session=self.session.id, lang=self.lang)
+        if self.on_lock_primary and not self.features.get("multi_person_prompt"):
+            # 주문을 시작한 손님(가장 큰 얼굴)을 계속 본다: 옆에 일행이 서도 시선이 오가지 않게
+            self.on_lock_primary()
         # 어떻게 시작했든(얼굴·터치·언어 버튼·말) 주문 중에는 지루함 모션을 끈다.
         # 예전에는 인사(GREET)로 들어올 때만 꺼서, 화면부터 누른 손님의 주문 중에 로봇이 두리번거렸다
         self.out.set_idle(False)
@@ -1242,8 +1270,11 @@ class InteractionManager:
     def _on_cues(self, cues: dict[str, Any], now: float) -> None:
         """거리 구역·접근 여부·주의 방향이 바뀜. IDLE에서 다가오면 바로 인사한다."""
         self.cues.update({k: cues[k] for k in ("zone", "approaching", "attention") if k in cues})
-        if cues.get("approaching"):
-            self.served = False  # 새로 다가오는 사람 = 다음 손님 (주문을 마친 손님은 멀어진다)
+        if (cues.get("approaching") and self.human != AMBIGUOUS
+                and now - self.served_t >= self.t.get("served_grace_s", 10.0)):
+            # 새로 다가오는 사람 = 다음 손님 (주문을 마친 손님은 멀어진다). 단, 주문을 막 마쳤거나 여러 명이 보일 때의 '다가옴'은
+            # 얼굴 크기가 흔들린 것일 수 있다: 11/30 19:19에 주문을 마친 손님에게 4초 만에 다시 고개 숙여 인사했다
+            self.served = False
         if self.state == S.IDLE and self.human in HERE:
             self._idle_presence(now)
 
@@ -1253,21 +1284,21 @@ class InteractionManager:
         방금 주문을 마친 손님(served)이 그대로 서 있으면 아무것도 하지 않는다 (예전에는 14초 뒤 다시 고개 숙여
         인사했고, 평가 시행 사이에도 생겼다). 그 손님이 떠나거나 새 사람이 다가오거나 터치·말이 오면 다시 반응한다."""
         if self.served:
-            if self.human in HERE and not self.flags.get("served_watch"):
+            if self.human in HERE | {AMBIGUOUS} and not self.flags.get("served_watch"):
                 # 주문을 마친 손님이 아직 앞에 있다(음료를 기다리는 등): 지루함 모션 없이 조용히 바라본다.
                 # 11/29 21:11: 주문번호를 받고 서 있는 손님 앞에서 20초 뒤 Boredom(둘러보다 축 처짐)이 나왔다
                 self.flags["served_watch"] = True
                 self.out.set_idle(False)
                 self._act("served_watch", gaze="user", posture="neutral", clear_overlay=False)
             return
-        if self.human == AMBIGUOUS:
+        if self.human == AMBIGUOUS and self.features.get("multi_person_prompt"):
             self._enter(S.GREET, now)
             self._set_overlay(Ov.ONE_AT_A_TIME, now)
             return
-        if self.human not in HERE:
+        if self.human not in HERE | {AMBIGUOUS}:
             return
         near = (self.cues.get("zone") == "personal" or bool(self.cues.get("approaching"))
-                or self.human in (ENGAGED, NO_RESPONSE))
+                or self.human in (ENGAGED, NO_RESPONSE, AMBIGUOUS))
         if near or not self.features.get("invite"):
             self._enter(S.GREET, now)
             return
