@@ -48,6 +48,13 @@ LISTEN_RAISE_DEG = 25.0     # 듣기 자세가 기본 자세보다 안테나를 
 THINK_ASYM_DEG = 30.0       # 생각 자세의 안테나 좌우 차이 (03:16: 23°)
 RESPONSE_P90_S = {"rule": 1.0, "llm": 2.5}   # 손님 말이 끝나고 첫 반응(말·끄덕임)까지
 SYNC_LABELS = {"aha_recommend": "present", "failure": "slump", "success": "nod-down", "greeting": "bow"}
+# 둘러보기·지루함 (11/30 20:29): 모터는 느린 명령에서 멈칫한다 (0.3 s 창, 13개 시연: 1–3°/s 38%, 3–6°/s 24%, 6–10°/s 14%,
+# 15°/s 이상 1% 이하). 14 s 사인 둘러보기는 명령 시간의 84–88%가 1–10°/s였다
+MIC_LOST_MAX = 0.01         # 마이크 소리가 빠진 비율 (11/30 03:16 0%, 20:13 3%, 21:46 6%)
+WANDER_CREEP_MAX = 0.20     # 둘러보기 명령이 1–10°/s로 기어가는 시간 비율
+WANDER_STALL_MAX = 0.05     # 0.3 s 창에서 실제 머리가 명령의 25%도 못 움직인 비율 (사인 둘러보기 6–10%, 지루함 18%)
+WANDER_MIN_WINDOWS = 30     # 움직인 창이 이보다 적으면 멈칫 비율은 판단하지 않음 (21:46: 17개 중 1개 = 6%)
+MEAS_LAG_S = 0.2            # 명령 → 실제 머리 지연 (13개 시연 180–260 ms)
 BREAKS = {"robot.glance", "robot.gesture", "robot.motion_started", "robot.posture", "joint_attention", "touch",
           "robot.motion_stop", "robot.motion_bored_end"}   # bored_end: 대기 중 지루함 자세가 풀리며 고개가 든다
 
@@ -197,7 +204,8 @@ def check_thinking(run: Run) -> Check:
               f"보이면 {THINKING_MIN_S} s 이상 (움찔 아님), 생각한 뒤 반드시 대답 (결제 처리 중 자세는 제외)")
     postures = run.of("robot.posture")
     processing = {round(e["t"], 1) for e in run.of("act") if e.get("posture") == "thinking"}
-    says = [e["t"] for e in run.of("say")]
+    # 감정 모션도 대답이다: 추천은 Aha!로 시작하고 말은 present 키프레임(1.7 s 뒤)에 나온다 (11/30 21:46 오탐)
+    says = [e["t"] for e in run.of("say", "robot.motion_started")]
     speech_starts = [e["t"] for e in run.of("speech.start")]
     shown = 0
     for i, e in enumerate(postures):
@@ -429,7 +437,94 @@ def check_response(run: Run) -> Check:
         c.result = "손님 말 없음"
         return c
     c.ok = ok
+    # 어디서 시간이 드나: 음성 인식·LLM (말이 끝났다고 확정하기까지의 조용한 0.5–0.8 s는 이 앞에 따로 있다)
+    asr = [float(u["asr_ms"]) / 1000.0 for u in run.of("speech.utterance") if u.get("asr_ms") is not None]
+    llm = [float(e["ms"]) / 1000.0 for e in run.of("nlu.llm") if e.get("ms") is not None]
+    if asr:
+        parts.append(f"인식 중앙값 {statistics.median(asr):.2f} s")
+    if llm:
+        parts.append(f"LLM 중앙값 {statistics.median(llm):.2f} s·최대 {max(llm):.2f} s")
     c.result = ", ".join(parts) + (f", 대답 안 한 말 {ignored}번" if ignored else "")
+    return c
+
+
+def _speech_segments(run: Run) -> list[tuple[float, float]]:
+    """손님이 말한 구간 (VAD speech.start → speech.end)."""
+    segs: list[tuple[float, float]] = []
+    start = None
+    for e in run.of("speech.start", "speech.end"):
+        if e["kind"] == "speech.start":
+            start = e["t"]
+        elif start is not None:
+            segs.append((start, e["t"]))
+            start = None
+    return segs
+
+
+def check_interrupt(run: Run) -> Check:
+    c = Check("interrupt", "손님이 말하는 중에 로봇이 재촉하지 않는가",
+              "손님이 말하는 중(VAD)에 시작한 재촉(무반응이라 다시 묻기·카드 재안내·이어서 할지 묻기) 0번")
+    segs = _speech_segments(run)
+    if not segs:
+        c.result = "손님 말 없음"
+        return c
+    nudges = [e["t"] for e in run.of("human.state") if e.get("state") == "NO_RESPONSE"]
+    nudges += [e["t"] for e in run.of("act") if e.get("act") in ("pay_repeat", "resume_prompt")]
+    says = [e["t"] for e in run.of("say")]
+    count = 0
+    for t in sorted(nudges):
+        if not any(t - 0.01 <= s <= t + 0.5 for s in says):
+            continue  # 말로 재촉하지 않음
+        if any(a < t < b for a, b in segs):
+            count += 1
+            c.misses.append(miss(run, t, "손님이 말하는 중에 다시 물음"))
+    c.ok = count == 0
+    c.result = f"재촉 {sum(1 for t in nudges if any(t - 0.01 <= s <= t + 0.5 for s in says))}번 중 말하는 중 {count}번"
+    return c
+
+
+def _mic_from_speech_log(folder: Path) -> tuple[float, float, int] | None:
+    """audio.stats가 없는 예전 기록: speech_events.jsonl의 audio.gap(받은 소리 위치·시각)으로 빠진 소리를 계산."""
+    path = folder / "speech_events.jsonl"
+    if not path.is_file():
+        return None
+    gaps = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if '"audio.gap"' in line:
+            try:
+                gaps.append(json.loads(line))
+            except json.JSONDecodeError:
+                pass
+    if len(gaps) < 2:
+        return (0.0, 0.0, len(gaps))
+    a, b = gaps[0], gaps[-1]
+    wall = float(b["t"]) - float(a["t"])
+    got = (int(b["at_index"]) - int(a["at_index"])) / 16000.0
+    return (max(0.0, wall - got), wall, len(gaps))
+
+
+def check_mic(run: Run) -> Check:
+    c = Check("mic_audio", "마이크 소리가 끊기지 않았나",
+              f"Wi-Fi로 빠진 마이크 소리 ≤ {MIC_LOST_MAX * 100:.0f}% (빠지면 낱말 중간이 사라져 음성 인식이 틀린다)")
+    stats = run.of("audio.stats")
+    if stats:
+        last = stats[-1]
+        lost, wall, gaps = float(last.get("mic_lost_s", 0.0)), float(last.get("mic_wall_s", 0.0)), int(last.get("mic_gaps", 0))
+    else:
+        got = _mic_from_speech_log(run.folder)
+        if got is None:
+            c.result = "기록 없음"
+            return c
+        lost, wall, gaps = got
+    if wall <= 0:
+        c.ok = True
+        c.result = f"끊김 {gaps}번"
+        return c
+    frac = lost / wall
+    c.ok = frac <= MIC_LOST_MAX
+    c.result = f"{wall:.0f} s 중 {lost:.1f} s 빠짐 ({frac * 100:.1f}%), 끊김 {gaps}번"
+    if not c.ok:
+        c.misses.append({"t": None, "what": f"마이크 소리 {frac * 100:.1f}% 빠짐: Wi-Fi 확인", "context": ""})
     return c
 
 
@@ -485,8 +580,78 @@ def check_postures(run: Run) -> Check:
     return c
 
 
+def _wander_windows(run: Run) -> list[tuple[float, float]]:
+    """시선 목표가 둘러보기인 구간 (힐끗보기·감정 모션과 그 뒤 1 s, 둘러보기로 바뀐 뒤 1 s는 뺌)."""
+    wins: list[tuple[float, float]] = []
+    cur, start = None, None
+    for e in run.events:
+        k = e["kind"]
+        if k == "act" and e.get("gaze"):
+            g = e["gaze"]
+            if g == "wander" and cur != "wander":
+                start = e["t"] + 1.0
+            elif g != "wander" and cur == "wander" and start is not None:
+                wins.append((start, e["t"]))
+                start = None
+            cur = g
+        elif k in ("robot.motion_started", "robot.glance") and cur == "wander" and start is not None:
+            wins.append((start, e["t"]))
+            start = e["t"] + float(e.get("duration_s", e.get("hold_s", 2.0))) + 1.0
+    if cur == "wander" and start is not None and run.events:
+        wins.append((start, run.events[-1]["t"]))
+    return [(a, b) for a, b in wins if b - a >= 3.0]
+
+
+def check_wander(run: Run) -> Check:
+    c = Check("wander_smooth", "둘러보기·지루함이 덜덜·멈칫 없이 움직이는가",
+              f"둘러보기 명령이 1–10°/s(모터가 멈칫하는 속도)로 기어가는 시간 ≤ {WANDER_CREEP_MAX * 100:.0f}%, "
+              f"0.3 s 창에서 실제 머리가 명령의 25%도 못 움직인 비율 ≤ {WANDER_STALL_MAX * 100:.0f}%")
+    if run.cmd is None:
+        c.result = "측정 없음"
+        return c
+    wins = _wander_windows(run)
+    if not wins:
+        c.result = "둘러보기 없음"
+        return c
+    creep = total = stalls = n = 0
+    secs = 0.0
+    ct, cy_all = run.cmd["t"][run.cmd["gaze"]], run.cmd["yaw"][run.cmd["gaze"]]
+    for a, b in wins:
+        grid = np.arange(a, b, 0.02)
+        m = (ct >= a - 0.5) & (ct <= b + 0.5)
+        if len(grid) < 50 or m.sum() < 20:
+            continue
+        secs += b - a
+        cy = np.interp(grid, ct[m], cy_all[m])
+        v = np.abs(np.diff(cy)) / 0.02
+        creep += int(np.sum((v > 1.0) & (v < 10.0)))
+        total += len(v)
+        if run.meas is not None:
+            my = np.interp(grid + MEAS_LAG_S, run.meas["t"], run.meas["yaw"])
+            for i in range(0, len(grid) - 15, 15):
+                dc = cy[i + 15] - cy[i]
+                if abs(dc) > 0.3:
+                    n += 1
+                    if (my[i + 15] - my[i]) * np.sign(dc) < 0.25 * abs(dc):
+                        stalls += 1
+    if not total:
+        c.result = "둘러보기 없음"
+        return c
+    cr = creep / total
+    st = stalls / n if n else 0.0
+    judged = n >= WANDER_MIN_WINDOWS
+    c.ok = cr <= WANDER_CREEP_MAX and (not judged or st <= WANDER_STALL_MAX)
+    c.result = f"둘러보기 {secs:.0f} s, 1–10°/s 명령 {cr * 100:.0f}%" + (
+        f", 멈칫 {st * 100:.0f}% ({stalls}/{n}{'' if judged else ', 판단하기엔 적음'})" if n else ", 실측 없음")
+    if cr > WANDER_CREEP_MAX:
+        c.misses.append({"t": None, "what": f"둘러보기 명령의 {cr * 100:.0f}%가 1–10°/s로 기어감", "context": ""})
+    if judged and st > WANDER_STALL_MAX:
+        c.misses.append({"t": None, "what": f"실제 머리가 0.3 s 창의 {st * 100:.0f}%에서 멈칫", "context": ""})
+    return c
+
+
 CHECKS = [check_gestures, check_overlap, check_glances, check_thinking, check_postures, check_hunting, check_gain,
-          check_emotions, check_response]
+          check_emotions, check_response, check_wander, check_interrupt, check_mic]
 
 
 def audit(folder: Path) -> dict[str, Any]:

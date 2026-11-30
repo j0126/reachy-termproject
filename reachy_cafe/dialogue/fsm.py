@@ -18,7 +18,7 @@ from ..behavior.acts import Act
 from ..bus import Event, EventLog
 from ..perception.human_state import ABSENT, AMBIGUOUS, ENGAGED, NO_RESPONSE, PRESENT, UNCERTAIN
 from .menu import Cart, CartLine, Menu, MenuItem, OrderCounter
-from .nlu import NLU, Intent, only_fillers
+from .nlu import NLU, Intent, compact, normalize, only_fillers
 from .recommender import Prefs, Recommender
 
 
@@ -58,6 +58,12 @@ MOMENTARY_PLANS = frozenset({"invite", "repair", "repair_candidates", "repair_to
 # 직원을 부르는 이유 → 로봇이 하는 말. 못 하는 일은 지어내서 답하지 않고 솔직하게 말한 뒤 사람에게 넘긴다
 STAFF_SAY = {"request": "staff_request", "allergy": "staff_allergy", "payment": "staff_payment",
              "refund": "staff_refund", "facility": "staff_facility", "repair": "staff_repair"}
+# 이보다 긴 말(공백 뺀 글자)에서 단어 하나로 정한 규칙 결과는 LLM이 다시 본다 (llm_request)
+LONG_UTTERANCE_CHARS = 24
+KEYWORD_INTENTS = frozenset({"confirm", "deny", "cancel", "checkout", "ask_recommend", "preference", "reject_feedback",
+                             "help", "repeat", "add_more", "remove_item", "change_qty", "set_option", "staff", "out_of_scope"})
+# 아무도 안 보일 때 받는 예·아니오의 최대 길이 (공백 뺀 글자): "아니요 괜찮아요"(8)는 받고 긴 잡담 속 "아니"는 거른다
+SHORT_ANSWER_CHARS = 12
 # 못 알아들은 말이 이만큼 이어지면 직원을 부른다 (1번째 되묻기 → 2번째 화면 권유 → 3번째 직원)
 STAFF_AFTER_REPAIRS = 3
 # "다시 말해 주세요"로 반복할 때 바꿔 말하는 문장 (인사를 두 번 하지 않게)
@@ -132,6 +138,7 @@ class InteractionManager:
         self.awaiting_since: float | None = None
         self.human = ABSENT
         self.human_t = 0.0
+        self.input_t = -1e9          # 마지막 터치·알아들은 말 (카메라가 얼굴을 놓쳐도 손님이 있다는 근거)
         self.card_in = False
         self.flags: dict[str, Any] = {}
         self.lang = self.default_lang
@@ -163,10 +170,12 @@ class InteractionManager:
         elif kind == "human.cues":
             self._on_cues(event.data, now)
         elif kind == "touch":
+            self.input_t = now
             self._on_touch(event.data, now)
         elif kind == "speech.utterance":
             # intent: 앱이 LLM 보조 해석(llm_request)으로 미리 해석한 결과 (없으면 규칙 NLU)
-            self._on_utterance(str(event.get("text", "")), now, event.get("intent"))
+            self._on_utterance(str(event.get("text", "")), now, event.get("intent"),
+                               superseded=bool(event.get("superseded")))
         elif kind == "card":
             self._on_card(event.get("state"), now)
 
@@ -183,7 +192,8 @@ class InteractionManager:
                 self._cancel(now, silent=True)
             return
         if (self.state in PAUSABLE and self.human == ABSENT and not self.card_in
-                and now - self.human_t >= self._pause_after(self.state)):
+                and now - max(self.human_t, self.input_t) >= self._pause_after(self.state)):
+            # 터치·말도 손님이 있다는 근거: 11/30 22:01 화면의 '주문 시작'을 누른 0.1 s 뒤 "잠시 기다릴게요" (얼굴이 안 보여서)
             self._pause(now)
             return
         if self.state == S.GREET:
@@ -202,13 +212,19 @@ class InteractionManager:
                 self._act("pay_repeat", say="pay_repeat", screen="payment",
                           data=self._pay_data("insert", fallback=True), led="blink", glance="slot")
         elif self.state == S.PAY_PROCESSING:
+            out_t = self.flags.get("card_out_t")
+            if self.card_in:
+                self.flags.pop("card_out_t", None)
+            elif out_t is not None and now - out_t >= self.t.get("card_out_grace_s", 1.0):
+                self._enter(S.PAY_WAIT_CARD, now, retry=True)  # 빼고 다시 넣지 않음: 다시 꽂아 달라고
+                return
             if elapsed >= self.t["processing_s"]:
                 session = self._s()
                 if session.fallback_pay:
                     self._enter(S.DONE, now)
                 elif self.card_in:
                     self._enter(S.PAY_REMOVE_CARD, now)
-                else:
+                elif out_t is None:
                     self._enter(S.PAY_WAIT_CARD, now, retry=True)
         elif self.state == S.PAY_REMOVE_CARD:
             if elapsed >= self.t["card_remove_s"] and not self.flags.get("forgot"):
@@ -419,7 +435,7 @@ class InteractionManager:
             self._s().rec_item = None  # 새 추천 대화: 지난번 추천 메뉴와 '같은 메뉴 다시'로 보지 않는다
         if self._s().prefs.is_empty() and not self._s().rec_pool:
             self._act("ask_preference", say="ask_preference", screen="recommend", data=self._rec_data(None, []),
-                      glance="screen", posture="listening", plan="ask_pref", listen="open")
+                      glance="screen", posture="listening", plan="ask_pref", listen="prefs")
         else:
             self._recommend(now, again=again, resumed=resumed)
 
@@ -736,14 +752,36 @@ class InteractionManager:
             return None  # "어."는 LLM에 묻지 않는다
         rule = self.nlu.parse(text, CONTEXT[self.state])
         missed_multi = rule.name == "order_item" and not rule.items and self.nlu.distinct_items(text) >= 2
-        if rule.name != "unknown" and not missed_multi:
+        # 긴 말 속 단어 하나로 정한 결과는 LLM이 다시 본다: 옆 사람과의 대화 속 "모르겠", "아니", "결제", 메뉴 이름이 추천 요청·
+        # 취소·결제·주문이 됐다 (11/30 19:58·20:51·21:00·21:46: "휴리스틱해서 어느 기준에 맞춰야 될지 모르겠어요" → 추천).
+        # 짧은 말과 주문 단서가 있는 주문은 규칙 그대로 (빠르고 확실)
+        weak_long = (len(compact(normalize(text))) >= LONG_UTTERANCE_CHARS
+                     and (rule.name in KEYWORD_INTENTS or (rule.name == "order_item" and not self.nlu.order_cue(text))))
+        if rule.name != "unknown" and not missed_multi and not weak_long:
             return None
-        if self.cues.get("attention") == "away" and not missed_multi:
+        if self.cues.get("attention") == "away" and not missed_multi and not weak_long:
             # 딴 곳을 보며 한 못 알아들은 말은 잡담. 단, 여러 메뉴를 말했는데 규칙이 하나만 잡은 주문은 규칙 결과를 그대로
             # 받게 되므로 LLM에 묻는다 ("카페라떼 2잔에 바닐라 라떼 1잔"이 바닐라 라떼 2잔이 됐다, 11/30 19:19)
             return None
         return {"text": text, "situation": self._situation(), "state": str(self.state),
                 "session": id(self.session), "rule": rule.name}
+
+    def _heard_without_face(self, intent: Intent, text: str) -> bool:
+        """아무도 안 보일 때(대기·일시정지) 받을 말: 카메라가 놓친 손님이 키오스크에게 한 분명한 말만.
+        주문은 주문 단서가 있을 때("라떼 주세요", "아이스 라떼 하나"), 인사는 짧을 때("안녕하세요": 먼저 말을 건 손님),
+        예·아니오·취소는 일시정지 중 짧은 대답일 때.
+
+        11/30 21:46 실제 로봇: 손님이 떠난 뒤 주변 대화가 "카페모카, 아인슈페모카…"(메뉴 이름 나열)로 받아 적혀 새 주문이
+        시작됐고, "작은 거."(신뢰도 0.36)로 또 한 번 시작됐고, 일시정지 중 8.6 s짜리 잡담 속 "아니"로 주문이 취소됐다.
+        예전에는 못 알아들은 말·직원 찾는 말만 거르고 나머지는 모두 받았다."""
+        if intent.name == "order_item":
+            return self.nlu.order_cue(text)
+        short = len(compact(normalize(text))) <= SHORT_ANSWER_CHARS
+        if intent.name == "hello":
+            return short
+        if self.overlay == Ov.PAUSED and intent.name in ("confirm", "deny", "cancel"):
+            return short
+        return False
 
     def _acknowledge(self, intent: Intent) -> None:
         """알아들었다는 신호를 대답 직전에: 메뉴를 고르면 '좋아요'(끄덕임 + 안테나 세우기), 옵션·예·결제는 끄덕임.
@@ -795,7 +833,7 @@ class InteractionManager:
         return {S.PAY_WAIT_CARD: "카드 결제를 기다림", S.PAY_PROCESSING: "결제 중", S.PAY_REMOVE_CARD: "카드를 빼 달라고 함",
                 S.DONE: "주문이 끝남", S.OFFER_HELP: "로봇이 추천해 드릴지 물음"}.get(st, "로봇이 메뉴를 고르라고 함")
 
-    def _on_utterance(self, text: str, now: float, intent: Intent | None = None) -> None:
+    def _on_utterance(self, text: str, now: float, intent: Intent | None = None, superseded: bool = False) -> None:
         if not text.strip():
             return
         from_llm = intent is not None
@@ -813,19 +851,31 @@ class InteractionManager:
         else:
             intent = self.nlu.parse(text, context)
             self.log.log("nlu", text=text, context=context, state=str(self.state), **intent.summary())
+        if from_llm and intent.name in ("ask_recommend", "preference") and not intent.prefs:
+            # LLM은 의도만 돌려준다: 규칙이 찾은 취향을 붙인다 (예전: "커피이고 달아야 되고 휘핑크림…"에 취향 없이
+            # 인기 메뉴 아메리카노를 추천했다, 11/30 21:46)
+            intent.prefs = self.nlu.prefs(text)
         nobody = self.human not in HERE | {AMBIGUOUS, UNCERTAIN}
-        if (intent.name in ("unknown", "staff", "out_of_scope", "note", "dine") and nobody
-                and (self.state == S.IDLE or self.overlay == Ov.PAUSED)):
-            # 아무도 안 보이는데 알아들을 수 없는 말 = 주변 잡담·잡음 (발표장 관객 등). 세션을 시작하거나
-            # 일시정지를 풀지 않는다. 주문 말("라떼 주세요", "네")은 카메라가 놓친 손님일 수 있으니 받지만,
-            # 잡담에 섞인 "직원"·"화장실" 같은 말로 직원을 부르지는 않는다
+        if nobody and (self.state == S.IDLE or self.overlay == Ov.PAUSED) and not self._heard_without_face(intent, text):
+            # 아무도 안 보이는데 들린 말 = 주변 잡담·잡음 (발표장 관객 등). 세션을 시작하거나 일시정지를 풀지 않는다.
+            # 카메라가 놓친 손님일 수 있는 분명한 말만 받는다 (_heard_without_face)
             self.log.log("speech.ignored", reason="nobody_present", text=text)
+            return
+        if (intent.name == "order_item" and not from_llm and self.state == S.DONE and not self.nlu.order_cue(text)):
+            # 주문을 마친 손님 앞에서 들린 메뉴 이름(대개 일행·주변 대화의 받아쓰기, "카페모카, 아인슈페모카")으로 새 주문을
+            # 시작하지 않는다 (11/30 21:00). "라떼 하나 더 주세요"처럼 주문 단서가 있으면 받는다
+            self.log.log("speech.ignored", reason="not_addressed", text=text)
             return
         if (intent.name == "order_item" and not from_llm and self.cues.get("attention") == "away"
                 and not self.nlu.order_cue(text)):
             # 딴 곳(일행)을 보며 메뉴 이름만 늘어놓은 말: "카페모카, 아인슈페모카, 아인슈페모카" (11/30 19:19, 인사 직후
             # 주문이 시작됐다). 주문 단서(수량·옵션·"주세요")가 있으면 손님의 주문으로 받는다
             self.log.log("speech.ignored", reason="not_addressed", text=text)
+            return
+        self.input_t = now
+        if intent.name == "unknown" and superseded:
+            # LLM을 기다리는 사이 다음 말로 넘어간 지난 말: 새 질문 뒤에 되묻지 않는다 (app._interpret)
+            self.log.log("speech.ignored", reason="superseded", text=text)
             return
         if intent.name == "unknown" and only_fillers(text):
             self.log.log("speech.ignored", reason="filler", text=text)  # "어."·"음": 되묻지 않고 기다린다
@@ -910,7 +960,7 @@ class InteractionManager:
         if intent.notes and intent.name != "order_item":
             self._apply_notes(intent.notes)  # "아이스로 얼음 적게": 옵션과 함께 말한 요청사항
         if (intent.name == "reject_feedback" and intent.prefs
-                and not (self.state == S.RECOMMEND and session.rec_item)):
+                and not (self.state == S.RECOMMEND and session.rec_item) and self.state != S.OPTIONS):
             # "너무 달지 않은 거", "I don't like sweet drinks": 아직 추천한 메뉴가 없으면 거절이 아니라 취향이다
             intent = Intent("preference", text=intent.text, lang=intent.lang, prefs=intent.prefs)
         if intent.name == "explain_item" and intent.item and self.state in AWAITING:
@@ -977,9 +1027,11 @@ class InteractionManager:
         if self.state == S.PAY_REMOVE_CARD:
             self._enter(S.DONE, now)
         elif self.state == S.PAY_PROCESSING:
-            if self._s().fallback_pay or now - self.state_t < 0.3:
-                return  # 바운스면 tick에서 카드 상태를 다시 본다
-            self._enter(S.PAY_WAIT_CARD, now, retry=True)
+            if self._s().fallback_pay:
+                return
+            # 바로 실패로 보지 않고 card_out_grace_s 동안 기다린다 (tick). 다시 꽂으면 그대로 결제. 11/30 시연 6번 중 4번
+            # 손님이 1–1.5 s 만에 빼거나 살짝 흔들려(0.09 s 뒤 다시 들어옴) 실망 모션과 "카드를 다시 넣어 주세요"가 나왔다
+            self.flags["card_out_t"] = now
 
     # ======================================================================
     # 상태별 발화 처리
@@ -1030,6 +1082,11 @@ class InteractionManager:
         if it.name == "preference" or (it.name == "ask_recommend" and it.prefs):
             session.prefs.merge(it.prefs)
             session.prefs.updated_by = None
+            if session.rec_item and self.nlu.asks_alternative(it.text):
+                # "조금 더 단 거 없어?": 다른 메뉴를 묻는 말. 예전에는 같은 메뉴가 다시 골라져 "그래도 자몽 허니 티가 제일 잘
+                # 맞아요"라고 했다 (11/30 22:03)
+                self._reject(None, now)
+                return
             self._recommend(now)
         elif it.name == "ask_recommend":
             if session.rec_item:
@@ -1050,6 +1107,8 @@ class InteractionManager:
                 self._reprompt(now)
         elif it.name in ("reject_feedback", "deny"):
             if session.rec_item:
+                if it.prefs:
+                    session.prefs.merge(it.prefs)  # "좀 더 달달한 커피로": 거절과 함께 말한 취향도 반영
                 self._reject(it.reason, now)
             else:
                 self._enter(S.MENU, now, say="menu_ok")
@@ -1121,6 +1180,11 @@ class InteractionManager:
             session.pending = None
             if session.queue:
                 self._order_item(session.queue.pop(0), now)
+            elif it.name == "reject_feedback" and it.prefs:
+                # "커피인데 달달한 거 또 다른 거": 무엇을 원하는지 말했다 → 그 취향으로 다시 추천 (예전: 메뉴 화면으로 돌아가
+                # "다른 메뉴를 말씀하시거나…"만 했다, 11/30 21:46)
+                session.rejected.add(line.item_id)
+                self._start_recommend(it, now)
             else:
                 self._enter(S.MENU, now, say="menu_again")
         elif it.name == "unknown":
@@ -1183,7 +1247,9 @@ class InteractionManager:
     def _pay_prompt_recent(self, it: Intent, now: float) -> bool:
         """카드 안내를 한 지 얼마 안 됐는데 못 알아들은 말이 오면 같은 안내를 되풀이하지 않는다 (14초에 5번 반복했었다).
         안내는 무응답 타이머가 다시 한다. 도움 요청·"네" 같은 알아들은 말에는 바로 다시 안내한다."""
-        if it.name == "unknown" and now - self.flags.get("pay_prompt_t", self.state_t) < self.t["hesitation_s"]:
+        # 11/30 21:00: 옆 사람과의 잡담이 "결제"·"좋아"로 잡혀 15 s에 카드 안내를 4번 했다
+        if (it.name in ("unknown", "confirm", "checkout")
+                and now - self.flags.get("pay_prompt_t", self.state_t) < self.t["hesitation_s"]):
             self.log.log("speech.ignored", reason="pay_recently_prompted", text=it.text)
             return True
         return False
@@ -1806,7 +1872,7 @@ class InteractionManager:
             self._act("reprompt", say="offer_help", listen="yesno", **extra)
         elif st == S.RECOMMEND:
             key = "recommend_reprompt" if session and session.rec_item else "ask_preference"
-            self._act("reprompt", say=key, listen="yesno", **extra)
+            self._act("reprompt", say=key, listen="yesno" if key == "recommend_reprompt" else "prefs", **extra)
         elif st == S.SOLD_OUT:
             self._act("reprompt", say="sold_out_reprompt", listen="open", **extra)
         elif st == S.OPTIONS:

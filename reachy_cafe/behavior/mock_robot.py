@@ -132,6 +132,9 @@ class MockRobot:
         await asyncio.sleep((hold_s + 0.4) * self.time_scale)  # 왕복 시간 포함
         self.gaze_target = previous if previous != target else "user"
 
+    def end_glance(self) -> None:
+        self.log.log("robot.glance_end")
+
     def posture(self, name: str) -> None:
         if name != self.posture_name:
             self.posture_name = name

@@ -192,3 +192,56 @@ def test_new_postures_pass(tmp_path: Path) -> None:
     run = write_posture_run(tmp_path / "new", {"listening": 0.0, "neutral": 0.0, "thinking": 0.0},
                             {"listening": (24.0, -24.0), "neutral": (-10.0, 10.0), "thinking": (33.0, 19.0)})
     assert result(run, "posture")["ok"] is True
+
+
+# ---- 둘러보기 (11/30 20:29) ---------------------------------------------------------------------------
+IDLE = [ev(0.0, "fsm.state", state="IDLE"), ev(0.0, "act", act="idle", gaze="wander"), ev(40.0, "vision.stats", faces=0)]
+
+
+def test_slow_sine_look_around_and_stalling_head_are_caught(tmp_path: Path) -> None:
+    """예전 14 s 사인(최고 5°/s): 명령이 늘 1–10°/s, 실제 머리는 0.3 s마다 걸렸다 풀렸다."""
+    def pose(t: float):
+        cmd = 18.0 * math.sin(2 * math.pi * t / 14.0)
+        meas = 18.0 * math.sin(2 * math.pi * (t - 0.2 - 0.15 * ((t * 3.3) % 1.0)) / 14.0)  # 걸렸다 풀렸다
+        stuck = 18.0 * math.sin(2 * math.pi * (math.floor((t - 0.2) / 0.6) * 0.6) / 14.0)
+        return (cmd, 0.0), (stuck if int(t * 5) % 3 == 0 else meas, 0.0)
+    r = result(write_run(tmp_path / "r", IDLE, pose, span=40.0), "wander_smooth")
+    assert r["ok"] is False
+    assert any("기어감" in m["what"] for m in r["misses"])
+
+
+def test_look_then_hold_passes(tmp_path: Path) -> None:
+    """보고 멈췄다가 최소 저크로 빠르게 옮김 (실제 머리는 200 ms 늦게 그대로 따라옴)."""
+    def target(t: float) -> float:
+        k = (t % 3.0) / 0.9                    # 3 s마다 0.9 s 동안 옮기고 2.1 s 멈춤
+        k = min(1.0, k)
+        s = k ** 3 * (10 - 15 * k + 6 * k * k)
+        n = int(t // 3.0)
+        y0, y1 = (18.0, -18.0) if n % 2 else (-18.0, 18.0)
+        return y0 + s * (y1 - y0)
+    def pose(t: float):
+        return (target(t), 0.0), (target(max(0.0, t - 0.2)), 0.0)
+    r = result(write_run(tmp_path / "r", IDLE, pose, span=40.0), "wander_smooth")
+    assert r["ok"] is True, r
+
+
+def test_wander_check_skips_runs_without_wander(tmp_path: Path) -> None:
+    r = result(write_run(tmp_path / "r", ENGAGED, lambda t: (0.0, -15.0)), "wander_smooth")
+    assert r["ok"] is None and r["result"] == "둘러보기 없음"
+
+
+# ---- 손님 말 중 재촉·마이크 소리 (11/30 밤) ----------------------------------------------------------
+def test_nudging_while_the_customer_talks_is_caught(tmp_path: Path) -> None:
+    events = ENGAGED + [ev(10.0, "speech.start"), ev(12.8, "human.state", state="NO_RESPONSE"),
+                        ev(12.8, "say", key="ask_preference"), ev(13.0, "speech.end"),
+                        ev(30.0, "human.state", state="NO_RESPONSE"), ev(30.0, "say", key="ask_temp")]
+    r = result(write_run(tmp_path / "r", events), "interrupt")
+    assert r["ok"] is False and len(r["misses"]) == 1
+
+
+def test_mic_audio_loss_is_reported(tmp_path: Path) -> None:
+    bad = result(write_run(tmp_path / "a", ENGAGED + [ev(60.0, "audio.stats", mic_lost_s=9.2, mic_wall_s=155.0, mic_gaps=200)]),
+                 "mic_audio")
+    good = result(write_run(tmp_path / "b", ENGAGED + [ev(60.0, "audio.stats", mic_lost_s=0.1, mic_wall_s=155.0, mic_gaps=3)]),
+                  "mic_audio")
+    assert bad["ok"] is False and good["ok"] is True

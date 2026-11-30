@@ -66,6 +66,10 @@ class App:
         self.llm = LLMInterpreter(llm_cfg, self.menu) if llm_cfg.get("enabled") else None
         self._llm_proc: Any = None  # autostart로 띄운 llama-server (끝날 때 끈다)
         self._llm_tasks: set[asyncio.Task[Any]] = set()
+        # 손님 차례: 말하는 중(VAD) 또는 그 말을 인식·해석하는 중. 이때는 무반응으로 보지 않는다 (재촉·되묻기 금지)
+        self._user_speaking_t: float | None = None   # 말을 시작한 시각 (끝나면 None)
+        self._recognizing_t: float | None = None     # 말이 끝나 인식 결과를 기다리기 시작한 시각
+        self._mic_log_t = 0.0
         self._ticks = 0
         self._face_key: tuple[Any, ...] = ()
         self._cues: dict[str, Any] = self.estimator.cues()
@@ -144,6 +148,14 @@ class App:
                      **({"llm_intent": intent.name} if intent else {}))
         if intent is not None and current:
             event.data["intent"] = intent
+        elif not current:
+            # 기다리는 사이 상태가 바뀜 (대개 손님의 다음 말을 먼저 처리함): 이 말은 지난 질문에 대한 것이다.
+            # 규칙으로 새 상황에서 알아들으면 쓰고, 못 알아들으면 되묻지 않는다 (11/30 21:57: "내가 눌러야 돼?"(LLM: 잡담)가
+            # 2 s 뒤 사이즈 질문 직후에 "죄송해요, 다시 한 번…"이 됐다)
+            if intent is not None and intent.name == "chatter":
+                self.log.log("speech.ignored", reason="llm_chatter", text=request["text"])
+                return
+            event.data["superseded"] = True
         self.route(event, time.monotonic())
 
     async def run(self) -> None:
@@ -232,6 +244,12 @@ class App:
         """주문이 진행 중인가 (세션이 있고 일시정지가 아님). 이때만 말소리를 손님이 있다는 근거로 쓴다."""
         return self.fsm.session is not None and self.fsm.overlay != Ov.PAUSED
 
+    def customer_turn(self, now: float) -> bool:
+        """손님 차례인가: 말하는 중(최대 20 s), 말이 끝나고 인식 결과를 기다리는 중(최대 4 s), LLM 해석 중."""
+        speaking = self._user_speaking_t is not None and now - self._user_speaking_t < 20.0
+        recognizing = self._recognizing_t is not None and now - self._recognizing_t < 4.0
+        return speaking or recognizing or bool(self._llm_tasks)
+
     def route(self, event: Event, now: float) -> None:
         kind = event.kind
         if kind == "touch":
@@ -242,6 +260,8 @@ class App:
             self.estimator.note_input(now)
             self.fsm.handle(event, now)
         elif kind == "speech.start":
+            self._user_speaking_t = now
+            self.behavior.user_speaking = True
             # 말소리(VAD)만으로는 사람이 있다고 보지 않는다: 주문 중일 때만 '있음'으로 센다.
             # 예전에는 주변 잡담만으로 5초간 ENGAGED가 되어 빈 자리에 인사하고 끄덕였다 (발표장 관객 소리)
             if self._ordering():
@@ -249,11 +269,16 @@ class App:
             if self.fsm.session is not None or self.robot.is_speaking():
                 self.behavior.on_user_speech_start()  # 바지인·백채널
         elif kind == "speech.end":
+            self._user_speaking_t = None
+            self._recognizing_t = now
+            self.behavior.user_speaking = False
             if self._ordering():
                 self.behavior.on_user_speech_end()  # 인식·해석하는 동안 생각 자세
         elif kind == "speech.ignored":  # 음성 인식 단계에서 버린 말 (힌트 베끼기·환각 등)
+            self._recognizing_t = None
             self.behavior.on_speech_ignored()
         elif kind == "speech.utterance":
+            self._recognizing_t = None
             spoken = self.behavior.spoken_acts
             self.fsm.handle(event, now)  # FSM이 아무도 없을 때의 알아들을 수 없는 말은 버린다
             if self.behavior.spoken_acts == spoken:
@@ -270,7 +295,20 @@ class App:
             self.behavior.status(device=event.get("state"))
             self.fsm.on_device(event.get("state"), now)  # 결제 중에 카드 슬롯이 끊기면 바로 화면 결제 안내
 
+    def _log_mic(self, now: float) -> None:
+        """30 s마다 마이크 소리 상태를 기록 (tools/motion_audit.py의 mic_audio 항목)."""
+        if now - self._mic_log_t < 30.0:
+            return
+        self._mic_log_t = now
+        speech = getattr(self.robot, "speech", None)
+        health = getattr(speech, "audio_health", None)
+        if callable(health):
+            h = health()
+            if h:
+                self.log.log("audio.stats", **h)
+
     def step(self, now: float) -> None:
+        self._log_mic(now)
         if self.use_sim_faces:
             faces = self.sim.faces(now)
             if faces is not None:
@@ -280,6 +318,10 @@ class App:
         awaiting = self.fsm.awaiting_since
         if awaiting is not None:
             awaiting = now if self.robot.is_speaking() else max(awaiting, self.behavior.speech_end_t)
+            if self.customer_turn(now):
+                # 손님이 말하는 중이거나 그 말을 알아듣는 중: 무반응 시계를 멈춘다. 예전에는 3 s 동안 취향을 말하는 손님에게
+                # "어떤 음료가 좋으세요?"를 다시 묻고(11/30 21:46), LLM을 기다리는 사이 같은 질문을 되풀이했다(21:00·21:49)
+                awaiting = now
         new_state = self.estimator.step(now, awaiting, use_attention=bool(self.features.get("attention")))
         cues = self.estimator.cues()
         if cues != self._cues:

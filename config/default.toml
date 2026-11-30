@@ -45,6 +45,7 @@ greet_repeat_s = 10.0
 card_wait_s = 20.0
 card_remove_s = 10.0
 processing_s = 2.0
+card_out_grace_s = 1.0      # 결제 중 카드가 빠져도 이 시간 안에 다시 꽂으면 그대로 결제 (1–1.5 s 만에 빼거나 흔들려 실패가 잦았다, 11/30)
 done_reset_s = 8.0
 regreet_after_s = 6.0     # IDLE로 돌아온 뒤에도 사람이 계속 있으면 이만큼 지나 다시 인사 (주문을 마치거나 취소한 그 손님은 제외)
 boredom_after_s = 20.0
@@ -58,6 +59,7 @@ follow_glance = false     # 손님이 화면을 보면 따라 보기 (손님은 
 touch_glance = false      # 손님이 화면을 누르면 화면 쪽 보기 (같은 이유로 끔)
 thinking_delay_s = 0.7    # 대답이 이보다 늦을 때만 '생각' 자세 (빠른 대답마다 고개가 좌우로 움찔했다, 11/29 21:49)
 thinking_max_s = 4.0      # 손님 말이 끝나고 '생각 중' 자세를 유지하는 최대 시간 (대답이 오면 바로 거둠, LLM 해석 약 2 s)
+gesture_after_motion_s = 1.0  # 감정 모션이 끝나고 시선이 손님에게 돌아간 뒤에 끄덕임·좋아요 (돌아가는 중이면 묻혔다, 11/30 21:46)
 thinking_min_s = 0.8      # 생각 자세를 보였으면 최소 이만큼 유지 (0.4 s 만에 갸웃으로 바뀌며 움찔했다, 11/30). 대답하지 않을 말이면 바로 거둠
 chip_settle_s = 1.5       # 추천 화면에서 취향 칩을 누른 뒤 이만큼 손이 멈추면 바뀐 추천을 한 번 말한다
 
@@ -108,7 +110,8 @@ max_no_speech_prob = 0.7  # Whisper가 말이 아니라고 보는 정도가 이�
 max_latency_s = 4.0       # 말이 끝나고 이보다 늦게 나온 인식 결과는 버림 (시작할 때 모델을 읽는 동안 쌓인 잡담이 8 s 늦게 처리돼 되묻기, 11/30)
 end_overlap_s = 1.0       # 로봇 말이 끝나기 이 시간 안에 시작한 대답은 바지인이 아니어도 받아들임 (HW3 A1)
 tts_cache_dir = "assets/tts_cache"
-presynthesize = true      # 시작할 때 고정 문장(한/영)을 미리 합성해 디스크에 캐시
+presynthesize = true
+save_audio = false        # 손님 말소리를 logs/<실행>/audio/*.wav로 남김 (채널·모델·프롬프트 오프라인 비교용). 참가자 동의를 받은 때만      # 시작할 때 고정 문장(한/영)을 미리 합성해 디스크에 캐시
 
 [motion]
 variant = "expressive"    # expressive | neutral (HW4 변형)
@@ -127,9 +130,9 @@ gaze_body_follow = 0.8      # 시선 yaw 중 데드밴드를 넘는 부분의 �
 gaze_body_deadband_deg = 10.0  # 이보다 작은 시선 yaw는 머리만 (손님 얼굴의 작은 흔들림에 몸통이 움직이지 않게)
 gaze_pitch_down_max_deg = 18.0  # 자세·끄덕임까지 더한 최종 숙임 상한 (숙일수록 턱이 몸통에 가까워짐)
 gaze_user_deadband_deg = 2.5    # 손님 얼굴 방향이 이보다 적게 바뀌면 머리를 움직이지 않는다 (검출 흔들림 → 머리·안테나 떨림)
-idle_style = "bored"      # 대기 중 지루함: bored = 고개가 조금 숙고 안테나가 처지며 둘러보기가 작아지고 가끔 한숨 (자세라 부드럽고
+idle_style = "bored"      # 대기 중 지루함: bored = 고개가 조금 숙고 안테나가 처지며 덜 둘러보고 가끔 한숨 (자세라 부드럽고
                           # 사람이 오면 0.6 s에 풀림), clip = HW4 Boredom 클립 (움직이고 멈추기를 되풀이해 뚝뚝 끊겨 보였다, 11/30 20:13)
-bored_in_s = 2.5          # 지루함 자세로 천천히 들어가는 시간
+bored_in_s = 1.2          # 지루함 자세로 들어가는 시간 (11/30 20:29: 2.5 s는 고개가 4°/s로 기어 실제 로봇에서 멈칫)
 bored_out_s = 0.6         # 사람이 오면 풀리는 시간
 resume_ease_s = 1.0       # 감정 모션이 끝나거나 잘린 뒤 시선이 이 시간 동안 천천히 이어받음 (잘린 지루함 뒤 0.2 s에 24° 튀었다)
 gaze_glance_fraction = 1.0      # 화면 힐끗보기: 손님 쪽에서 화면 쪽으로 이 비율만큼. 0.6이면 눈높이에서 멈춰 옆 허공을 보는 것

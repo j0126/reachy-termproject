@@ -68,10 +68,16 @@ class BehaviorManager:
         self.thinking_delay_s = float(cfg["timing"].get("thinking_delay_s", 0.7))
         # 생각 자세를 보였으면 이만큼은 유지한다. LLM 대답이 생각 자세 0.4 s 만에 와서 생각 → 갸웃으로 휙 바뀌며 움찔했다 (11/30)
         self.thinking_min_s = float(cfg["timing"].get("thinking_min_s", 0.8))
+        # 감정 모션이 끝난 뒤 시선이 손님 쪽으로 돌아가는 동안(resume_ease 1 s) 끄덕이면 그 움직임에 묻힌다 (11/30 21:46:
+        # Success 뒤 고개가 0° → 위 20°로 돌아가는 중의 주문번호 '좋아요'가 명령에서도 0°)
+        self.gesture_after_motion_s = float(cfg["timing"].get("gesture_after_motion_s", 1.0))
         self._thinking_shown_t = -1e9
         self._gesture_until = 0.0  # 지금 하는 끄덕임이 끝나는 시각: 힐끗보기는 그 뒤에
         self._motion_until = 0.0   # 감정 모션이 끝나는 시각: 그동안 온 제스처는 끝난 뒤에
         self._glance_until = 0.0   # 힐끗보기에서 돌아오는 시각: 그동안 온 제스처는 돌아온 뒤에
+        # 손님이 말하는 중 (app이 VAD speech.start/end로 바꾼다). 이때는 힐끗보기를 새로 하지 않는다: 머리가 손님 반대쪽으로
+        # 돌고 모터 소리가 섞여 음성 인식 신뢰도가 0.69 → 0.56으로 떨어졌다 (11/30 시연 403개 분석)
+        self.user_speaking = False
         self.spoken_acts = 0       # 말이 있는 액트 수 (손님 말에 로봇이 대답했는지 앱이 본다)
         self.speech_end_t = 0.0  # 로봇이 마지막으로 말을 끝낸 시각 (무반응 시간은 여기서부터 센다)
         motion_cfg = cfg.get("motion", {})
@@ -178,6 +184,10 @@ class BehaviorManager:
         """손님이 말을 시작함. 로봇이 말하는 중이면 바지인: 음성을 끊고 모션을 중립으로.
         조용히 듣던 중이면 백채널(작은 끄덕임 + 듣는 자세)."""
         self.status(activity="listening")
+        if time.monotonic() < self._glance_until:
+            # 화면·슬롯을 보던 중에 손님이 말을 시작함: 바로 손님 쪽으로 (마이크가 손님을 향하게, 듣고 있다는 신호)
+            self.robot.end_glance()
+            self._glance_until = 0.0
         if self.robot.is_speaking():
             self.log.log("bargein")
             self._cancel_current()
@@ -299,7 +309,7 @@ class BehaviorManager:
                 self._gaze_off(duration)
                 # 실제 로봇은 지금 자세에서 모션 첫 자세로 가는 0.3 s를 앞에 더한다 (motion_started의 offset_s): 그만큼 여유.
                 # 11/30 02:31: 인사 모션이 끝나기 0.3 s 전에 '좋아요'가 나와 묻혔다
-                self._motion_until = time.monotonic() + duration + 0.4
+                self._motion_until = time.monotonic() + duration + 0.4 + self.gesture_after_motion_s
                 label = act.sync_label or self.sync_labels.get(act.motion or "")
                 if label:
                     await handle.wait_label(label, self.sync_timeout)
@@ -367,6 +377,9 @@ class BehaviorManager:
         now = time.monotonic()
         if target != "slot" and now - self._last_glance < self.glance_cooldown:
             self.log.log("robot.glance_skipped", target=target)
+            return False
+        if getattr(self, "user_speaking", False):  # (테스트의 맨 관리자 객체에는 없음)
+            self.log.log("robot.glance_skipped", target=target, reason="user_speaking")
             return False
         self._last_glance = now
         return True

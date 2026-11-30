@@ -117,6 +117,11 @@
       if (h.asr_ready === false) extra.push("ASR 로딩 중");
       if (h.tts_ready === false) extra.push("TTS 로딩 중");
       if (h.camera_fps) extra.push(`카메라 ${h.camera_fps} fps`);
+      // 마이크 소리가 Wi-Fi로 빠진 비율: 1%를 넘으면 음성 인식이 틀리기 쉽다 (11/30 저녁 6%)
+      if (h.mic_wall_s > 10) {
+        const lost = (100 * (h.mic_lost_s || 0)) / h.mic_wall_s;
+        extra.push(`마이크 끊김 ${h.mic_gaps}번·${lost.toFixed(1)}%${lost > 1 ? " ⚠ Wi-Fi 확인" : ""}`);
+      }
       $("robotHealth").textContent = `모션 ${mark(h.motion)} · 음성 ${mark(h.speech)} · 카메라 ${mark(h.camera)}`
         + (extra.length ? ` (${extra.join(", ")})` : "");
       $("robotHealth").title = JSON.stringify(h);

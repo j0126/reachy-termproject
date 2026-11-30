@@ -26,6 +26,9 @@ except ImportError:  # pragma: no cover
     raise
 
 
+RETRY_MIN_S, RETRY_MAX_S = 1.0, 3.0   # 두뇌 PC에 다시 붙는 간격 (run 설명)
+
+
 class GpioIO:
     # 스위치에 병렬로 단 커패시터(2.2 µF)는 Pi가 켜질 때 비어 있다 (GPIO17 기본값이 풀다운).
     # 에이전트가 내부 풀업(약 50 kΩ)을 켜면 시정수 약 0.1 s로 충전되는데, 그동안 핀은 LOW = "카드 넣음"으로 읽힌다.
@@ -101,7 +104,20 @@ async def run(args: argparse.Namespace) -> None:
     uri = f"ws://{args.host}:{args.port}/ws/device"
     print(f"카드 슬롯 에이전트 → {uri}", flush=True)
 
-    async for ws in websockets.connect(uri, open_timeout=5, ping_interval=10, ping_timeout=10):
+    # 다시 붙는 간격: websockets의 기본 재시도는 실패할 때마다 늘어 최대 90 s까지 기다린다. 두뇌 PC를 몇 분 껐다 켜면
+    # 키오스크가 켜지고도 1분 넘게 카드를 못 받았다 (11/30 21:57: 켜고 78 s 뒤에 연결, 손님은 카드를 꽂다가 화면 결제로).
+    # 같은 공유기 안이라 짧게 자주 시도해도 부담이 없다
+    delay = RETRY_MIN_S
+    while True:
+        try:
+            ws = await websockets.connect(uri, open_timeout=5, ping_interval=10, ping_timeout=10)
+        except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as exc:
+            io.set_led("off")
+            print(f"두뇌 PC에 연결 안 됨 ({type(exc).__name__}). {delay:.0f} s 뒤 다시…", flush=True)
+            await asyncio.sleep(delay)
+            delay = min(RETRY_MAX_S, delay * 1.5)
+            continue
+        delay = RETRY_MIN_S
         try:
             while not queue.empty():  # 끊겨 있던 동안 쌓인 이벤트는 버리고 현재 상태만 알린다
                 queue.get_nowait()
@@ -126,11 +142,26 @@ async def run(args: argparse.Namespace) -> None:
                     await ws.send(json.dumps({"type": "card", "state": card}))
                     print(f"카드 {card}", flush=True)
 
-            await asyncio.gather(receive(), transmit())
+            # 두뇌가 연결을 정상적으로 닫으면(키오스크 종료) receive가 예외 없이 끝난다. 예전에는 gather로 transmit을 계속
+            # 기다려, 다음 카드 이벤트가 올 때까지 끊긴 줄 몰랐다 (11/30 21:57: 손님이 카드를 꽂고 나서야 다시 붙음)
+            tasks = [asyncio.create_task(receive()), asyncio.create_task(transmit())]
+            try:
+                done, _pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+            for task in done:
+                if not task.cancelled() and task.exception() is not None:
+                    raise task.exception()  # type: ignore[misc]
+            io.set_led("off")
+            print("두뇌 PC가 연결을 닫았습니다. 다시 연결합니다…", flush=True)
         except websockets.ConnectionClosed:
             io.set_led("off")
             print("연결이 끊겼습니다. 다시 연결합니다…", flush=True)
-            continue
+        finally:
+            await ws.close()
+        await asyncio.sleep(RETRY_MIN_S)
 
 
 def main() -> None:

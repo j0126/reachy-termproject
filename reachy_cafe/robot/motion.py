@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import math
+import random
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -53,9 +54,28 @@ NOD_PITCH_DEG = 12.0      # 11/30: 8°는 실제 로봇에서 3–4°만 움직�
 BORED_PITCH = math.radians(10.0)
 BORED_Z = -0.003
 BORED_ANT = (-0.45, 0.45)        # 둘 다 처짐 (+right / -left = 세우기의 반대)
-SIGH_PITCH = math.radians(4.0)
+# 한숨: 멈춰 있는 동안 고개를 한 번 더 툭 떨궜다(0.5 s) 잠깐 있다가(1.0 s) 든다(0.7 s), 안테나도 더 처짐 (느리면 멈칫)
+SIGH_PITCH = math.radians(5.0)
 SIGH_Z = -0.004
-SIGH_EVERY_S, SIGH_LEN_S = 12.0, 3.0
+SIGH_ANT = 0.25
+SIGH_DOWN_S, SIGH_HOLD_S, SIGH_UP_S = 0.5, 1.0, 0.7
+# 둘러보기 (11/30 20:29): 14 s 사인(최고 5°/s, 지루하면 2.5°/s)으로 천천히 훑었더니 실제 로봇에서 덜덜·멈칫하고 느려 보였다.
+# 명령은 매끄러웠고(2차 차분이 한 틱 이동의 1–5%) 저녁의 Wi-Fi 몰림과도 상관이 없었다. 모터가 느린 명령을 못 따라간다:
+# 0.3 s 창에서 명령이 1–3°/s면 38%, 3–6°/s면 24%, 6–10°/s면 14%가 멈칫(명령의 25% 미만 움직임), 15°/s 이상이면 1% 이하
+# (13개 시연, 지연은 200 ms로 일정) → 사람처럼 '한 곳을 보고 멈춤 → 다음 곳으로 옮김'. 옮길 때는 최소 저크 곡선으로
+# 평균 WANDER_SPEED_DPS(최고는 1.875배), 멈춰 있을 때는 모터도 가만히 있다
+WANDER_AMP_DEG = 20.0
+WANDER_SPEED_DPS = 22.0
+WANDER_HOLD_S = (1.2, 2.6)
+BORED_WANDER_AMP_DEG = 11.0     # 지루하면 덜 둘러보고 (폭 절반), 오래 멈춰 있는다. 옮기는 속도는 멈칫하지 않게 15°/s 넘게
+BORED_WANDER_SPEED_DPS = 16.0
+BORED_HOLD_S = (2.8, 4.6)
+
+
+def min_jerk(k: float) -> float:
+    """0–1 → 0–1, 처음과 끝의 속도·가속도가 0 (사람 고개 돌림에 가까운 곡선)."""
+    k = min(1.0, max(0.0, k))
+    return k * k * k * (10.0 - 15.0 * k + 6.0 * k * k)
 APPROVE_PITCH_DEG = 10.0
 
 # 시선 레이어가 보내는 최종 자세의 범위. HW4 safety/policy.py(roll·pitch 40°, 상대 yaw 60°, x -15..25 mm,
@@ -211,7 +231,7 @@ class MotionPlayer(MotionService):
         # 24° 튀었다 → 클립 대신 자세로 천천히: 고개가 조금 숙고 안테나가 처지며 둘러보기가 작아지고, 가끔 한숨. 사람이 오면
         # 부드럽게 풀린다 (그 대비가 '반가워요'로 읽힌다). "clip"이면 예전처럼 HW4 Boredom
         self.idle_style = str(cfg.get("idle_style", "bored"))
-        self.bored_in_s = float(cfg.get("bored_in_s", 2.5))
+        self.bored_in_s = float(cfg.get("bored_in_s", 1.2))
         self.bored_out_s = float(cfg.get("bored_out_s", 0.6))
         self._bored_since: float | None = None
         self._bored_out: tuple[float, float] | None = None  # (풀리기 시작한 시각, 그때의 세기)
@@ -274,7 +294,11 @@ class MotionPlayer(MotionService):
         self._lost_since: float | None = None  # 손님 보기 중 얼굴 정보가 끊긴 시각 (힐끗보기 등 다른 목표일 때는 세지 않음)
         self._lost_from: tuple[float, float] | None = None  # 그때의 손님 방향
         self._exit_side = 1.0  # 손님이 마지막으로 사라진 쪽 (+왼쪽): 둘러보기를 그쪽부터
-        self._wander_t0: float | None = None
+        # 둘러보기의 지금 구간 (도): (시작 시각, 옮기는 시간, 출발 yaw, 출발 pitch, 목표 yaw, 목표 pitch, 멈춤이 끝나는 시각)
+        self._wander_seg: tuple[float, float, float, float, float, float, float] | None = None
+        self._wander_n = 0
+        self._wander_rng = random.Random()
+        self._sigh_t: float | None = None  # 지금 한숨의 시작 시각 (지루함 중 멈춰 있을 때 한 번 걸러 한 번)
         self.gaze_steps = 0  # 시선 루프가 돈 횟수 (약 50 Hz)
         self.gaze_sends = 0  # 실제로 보낸 명령 수 (멈춰 있으면 keepalive 간격으로만 보냄)
 
@@ -304,6 +328,10 @@ class MotionPlayer(MotionService):
         hold = max(float(hold_s), self.glance_min_hold)
         with self._gaze_lock:
             self._glance = (target, time.perf_counter() + hold)
+
+    def end_glance(self) -> None:
+        with self._gaze_lock:
+            self._glance = None
 
     def set_posture(self, name: str) -> None:
         name = name if name in POSTURES else "neutral"
@@ -341,6 +369,7 @@ class MotionPlayer(MotionService):
         if self._bored_since is None:
             self._bored_since = time.perf_counter()
             self._bored_out = None
+            self._sigh_t = None
             self._notify("bored_start")
 
     def _end_bored(self) -> None:
@@ -363,6 +392,52 @@ class MotionPlayer(MotionService):
                 return 0.0
             return w0 * (1.0 - k * k * (3.0 - 2.0 * k))
         return 0.0
+
+    def _sigh(self, now: float) -> float:
+        """한숨의 깊이 0–1: 툭 떨구고(SIGH_DOWN_S) → 잠깐(SIGH_HOLD_S) → 천천히 듦(SIGH_UP_S)."""
+        if self._sigh_t is None:
+            return 0.0
+        t = now - self._sigh_t
+        if t < 0.0:
+            return 0.0
+        if t < SIGH_DOWN_S:
+            return min_jerk(t / SIGH_DOWN_S)
+        t -= SIGH_DOWN_S
+        if t < SIGH_HOLD_S:
+            return 1.0
+        t -= SIGH_HOLD_S
+        return 1.0 - min_jerk(t / SIGH_UP_S) if t < SIGH_UP_S else 0.0
+
+    # ---- 둘러보기: 보고 → 멈추고 → 옮기기 ---------------------------------------------------------------
+    def _wander_target(self, now: float) -> tuple[float, float]:
+        """둘러보기의 기본 시선 (yaw, pitch 도). 손님이 사라진 쪽부터 좌우를 번갈아, 가끔 가운데 근처를 본다
+        (예전: 시각에 따라 아무 쪽이나. 11/29 21:11에는 왼쪽으로 나간 손님을 오른쪽부터 찾았다)."""
+        seg = self._wander_seg
+        if seg is None or now >= seg[6]:
+            if seg is not None:
+                y0, p0 = seg[4], seg[5]
+            elif self._base is not None:  # 지금 보던 곳에서 출발 (휙 돌지 않게)
+                y0, p0 = math.degrees(self._base[0]), math.degrees(self._base[1])
+            else:
+                y0, p0 = 0.0, -2.0
+            bored = self._bored_since is not None
+            amp = BORED_WANDER_AMP_DEG if bored else WANDER_AMP_DEG
+            speed = BORED_WANDER_SPEED_DPS if bored else WANDER_SPEED_DPS
+            hold = BORED_HOLD_S if bored else WANDER_HOLD_S
+            rng, n = self._wander_rng, self._wander_n
+            self._wander_n += 1
+            side = self._exit_side if n % 2 == 0 else -self._exit_side
+            frac = rng.uniform(0.0, 0.25) if n > 0 and rng.random() < 0.25 else rng.uniform(0.6, 1.0)
+            y1 = side * amp * frac
+            p1 = rng.uniform(-1.0, 1.0) if bored else rng.uniform(-4.0, 0.0)  # 지루하면 고개를 덜 든다 (숙임은 자세가)
+            move = max(0.6, abs(y1 - y0) / speed)
+            end = now + move + rng.uniform(*hold)
+            seg = self._wander_seg = (now, move, y0, p0, y1, p1, end)
+            if bored and n % 2 == 1:
+                self._sigh_t = now + move + 0.3  # 다 옮기고 멈춘 다음에 한숨 (한 번 걸러 한 번)
+        t0, move, y0, p0, y1, p1, _ = seg
+        k = min_jerk((now - t0) / move)
+        return y0 + k * (y1 - y0), p0 + k * (p1 - p0)
 
     def park(self) -> Any:
         """끝낼 때: 모션을 멈추고 REST로 (HW4 검사를 거친 전이), 그 뒤에도 시선 레이어가 REST를 유지한다.
@@ -623,16 +698,11 @@ class MotionPlayer(MotionService):
                 head = Pose6.from_deg_mm(yaw_deg=math.degrees(uy + f * (head.yaw - uy)),
                                          pitch_deg=math.degrees(up + f * (head.pitch - up)))
         elif target == "wander":
-            if self._wander_t0 is None:
-                self._wander_t0 = now
-            # 손님이 사라진 쪽부터 둘러본다 (예전: 시각에 따라 아무 쪽이나. 11/29 21:11에는 왼쪽으로 나간 손님을 오른쪽부터 찾았다).
-            # 지루해지면 둘러보는 폭이 절반으로 (기운 없이 느릿느릿)
-            t = now - self._wander_t0
-            amp = 18.0 * (1.0 - 0.5 * self._bored_weight(now))
-            head = Pose6.from_deg_mm(yaw_deg=self._exit_side * amp * math.sin(2 * math.pi * t / 14.0),
-                                     pitch_deg=-2.0 + 2.0 * math.sin(2 * math.pi * t / 9.0))
+            yaw_deg, pitch_deg = self._wander_target(now)
+            head = Pose6.from_deg_mm(yaw_deg=yaw_deg, pitch_deg=pitch_deg)
         if target != "wander":
-            self._wander_t0 = None
+            self._wander_seg = None
+            self._sigh_t = None
         if target == "user" and head is not None:
             self._lost_since = None
         elif target == "user" and self._user_base is not None:
@@ -676,13 +746,11 @@ class MotionPlayer(MotionService):
         offset, ant_offset = posture
         wb = self._bored_weight(now)
         if wb > 0.0:
-            since = self._bored_since
-            ts = (now - since) if since is not None else 0.0
-            phase = ts % SIGH_EVERY_S
-            sigh = math.sin(math.pi * phase / SIGH_LEN_S) if ts >= 6.0 and phase < SIGH_LEN_S else 0.0  # 가끔 한숨
+            sigh = self._sigh(now)
             offset = Pose6(x=offset.x, y=offset.y, z=offset.z + wb * (BORED_Z + SIGH_Z * sigh), roll=offset.roll,
                            pitch=offset.pitch + wb * (BORED_PITCH + SIGH_PITCH * sigh), yaw=offset.yaw)
-            ant_offset = (ant_offset[0] + wb * BORED_ANT[0], ant_offset[1] + wb * BORED_ANT[1])
+            ant_offset = (ant_offset[0] + wb * (BORED_ANT[0] - SIGH_ANT * sigh),
+                          ant_offset[1] + wb * (BORED_ANT[1] + SIGH_ANT * sigh))
         g_head = Pose6()
         g_ant = (0.0, 0.0)
         if gesture is not None:

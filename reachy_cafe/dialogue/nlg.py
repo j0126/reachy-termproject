@@ -58,7 +58,9 @@ FIXED: dict[str, dict[str, str]] = {
                     "en": "Please insert your card, chip end first, into the slot below the screen."},
     "pay_repeat": {"ko": "IC칩이 있는 쪽부터 아래 투입구에 꽂아 주세요. 화면의 결제 버튼을 눌러도 돼요.",
                    "en": "Please insert your card chip end first below, or tap the pay button on the screen."},
-    "processing": {"ko": "결제 중이에요. 잠시만 기다려 주세요.", "en": "Processing your payment. One moment, please."},
+    # 카드를 꽂아 둔 채로: 11/30 시연에서 결제 중 1–1.5 s 만에 카드를 뺀 손님이 6번 중 4번
+    "processing": {"ko": "결제 중이에요. 카드를 꽂아 둔 채로 잠시만 기다려 주세요.",
+                   "en": "Processing your payment. Please keep the card in for a moment."},
     "remove_card": {"ko": "결제가 끝났어요. 카드를 빼 주세요.", "en": "Payment complete. Please take your card."},
     "paid": {"ko": "결제가 완료됐어요!", "en": "Payment approved!"},
     "take_card": {"ko": "카드를 빼 주세요.", "en": "Please take your card."},

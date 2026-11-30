@@ -353,6 +353,12 @@ class RealRobot:
             self.player.glance(target, hold_s)
         await asyncio.sleep(hold_s + 0.4)
 
+    def end_glance(self) -> None:
+        """힐끗보기를 바로 끝내고 손님 쪽으로 (손님이 말을 시작함)."""
+        self.bus.log.log("robot.glance_end")
+        if self.player is not None:
+            self.player.end_glance()
+
     def posture(self, name: str) -> None:
         if name != self.posture_name:
             self.posture_name = name
@@ -400,6 +406,9 @@ class RealRobot:
         if self.speech is not None:
             out["asr_ready"] = self.speech.ready.get("asr")
             out["tts_ready"] = self.speech.ready.get("tts")
+            health = getattr(self.speech, "audio_health", None)
+            if callable(health):
+                out.update(health())
         if self.vision is not None:
             out["camera_fps"] = round(self.vision.fps_measured, 1)
         if self.player is not None:
