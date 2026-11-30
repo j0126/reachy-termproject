@@ -145,3 +145,51 @@ def test_cli_writes_csv(tmp_path: Path) -> None:
     out = tmp_path / "summary.csv"
     assert analyze_logs.main([str(tmp_path), "--out", str(out)]) == 0
     assert "duration_s" in out.read_text(encoding="utf-8-sig").splitlines()[0]
+
+
+# ---- E2 과제 카드 채점 (docs/e2_task_cards.md) --------------------------------------------------------------
+GOALS = Path(__file__).resolve().parent.parent / "results" / "eval" / "e2_goals.json"
+
+
+def _trial(t: float, task: str, sid: int) -> list[dict]:
+    return [{"t": t, "kind": "trial", "participant": "S1", "condition": "B", "task": task},
+            {"t": t + 0.5, "kind": "session.start", "session": sid, "lang": "ko"}]
+
+
+def test_e2_trials_are_scored_against_the_task_cards(tmp_path: Path) -> None:
+    import json
+
+    records = [{"t": 0.0, "kind": "llm.starting", "pid": 1}]
+    # E2-1 성공: 아이스 아메리카노 라지 1잔
+    records += _trial(1.0, "E2-1", 1) + [
+        {"t": 40.0, "kind": "order.done", "lines": [{"item": "americano", "qty": 1, "temp": "ice", "size": "large"}]}]
+    # E2-4 성공: 로봇이 권한 대안(카페모카)을 아이스 레귤러로
+    records += _trial(50.0, "E2-4", 2) + [
+        {"t": 55.0, "kind": "act", "act": "sold_out", "slots": {"item": "einspanner", "alts": ["vanilla_latte", "cafe_mocha"]}},
+        {"t": 90.0, "kind": "order.done", "lines": [{"item": "cafe_mocha", "qty": 1, "temp": "ice", "size": "regular"}]}]
+    # E2-3 실패: 라떼가 한 잔만 담김
+    records += _trial(100.0, "E2-3", 3) + [
+        {"t": 150.0, "kind": "order.done", "lines": [{"item": "latte", "qty": 1, "temp": "ice", "size": "regular"},
+                                                     {"item": "vanilla_latte", "qty": 1, "temp": "hot", "size": "large"}]}]
+    # E2-1 도움 받은 성공: 오퍼레이터가 대신 입력
+    records += _trial(160.0, "E2-1", 4) + [
+        {"t": 170.0, "kind": "operator", "action": "say", "text": "아이스 아메리카노 라지"},
+        {"t": 200.0, "kind": "order.done", "lines": [{"item": "americano", "qty": 1, "temp": "ice", "size": "large"}]}]
+    # E2-6 실패: 3분 넘김
+    records += _trial(210.0, "E2-6", 5) + [
+        {"t": 420.0, "kind": "order.done", "lines": [{"item": "americano", "qty": 3, "temp": "ice", "size": "regular"}]}]
+    sessions = analyze(tmp_path, records)
+    analyze_logs.score_goals(sessions, json.loads(GOALS.read_text(encoding="utf-8")))
+    assert [s["e2_result"] for s in sessions] == ["success", "success", "fail", "assisted", "fail"]
+    assert all(s["llm"] == "on" for s in sessions)
+    assert sessions[0]["order"] == "americano×1 ice large"
+    lines = analyze_logs.summarize_e2(sessions, json.loads(GOALS.read_text(encoding="utf-8")))
+    assert any("E2-1" in line and "성공 1/2" in line for line in lines)
+
+
+def test_a_wrong_sold_out_alternative_or_option_is_a_failure() -> None:
+    goal = {"lines": [{"item": "$alt", "qty": 1, "temp": "ice", "size": "regular"}]}
+    assert analyze_logs.goal_match([{"item": "cafe_mocha", "qty": 1, "temp": "ice", "size": "regular"}], goal, ["cafe_mocha"])
+    assert not analyze_logs.goal_match([{"item": "latte", "qty": 1, "temp": "ice", "size": "regular"}], goal, ["cafe_mocha"])
+    assert not analyze_logs.goal_match([{"item": "cafe_mocha", "qty": 1, "temp": "hot", "size": "regular"}], goal, ["cafe_mocha"])
+    assert not analyze_logs.goal_match([], goal, ["cafe_mocha"])

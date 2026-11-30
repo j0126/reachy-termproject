@@ -58,10 +58,23 @@ MOMENTARY_PLANS = frozenset({"invite", "repair", "repair_candidates", "repair_to
 # 직원을 부르는 이유 → 로봇이 하는 말. 못 하는 일은 지어내서 답하지 않고 솔직하게 말한 뒤 사람에게 넘긴다
 STAFF_SAY = {"request": "staff_request", "allergy": "staff_allergy", "payment": "staff_payment",
              "refund": "staff_refund", "facility": "staff_facility", "repair": "staff_repair"}
-# 이보다 긴 말(공백 뺀 글자)에서 단어 하나로 정한 규칙 결과는 LLM이 다시 본다 (llm_request)
-LONG_UTTERANCE_CHARS = 24
+# 이보다 긴 말(공백 뺀 글자)에서 단어 하나로 정한 규칙 결과는 LLM이 다시 본다 (llm_request, weak_rule_result).
+# 24 → 16 (12/1 E1: 규칙 모르는 사람이 쓴 잡담 12개 중 8개를 행동으로 받음 — "너 카페인 끊었다며 근데 왜 또 커피…" → 추천).
+# 직원·알레르기는 빼야 한다: LLM이 "우유 알레르기가 있어서요"를 잡담으로 보고 직원을 부르지 않았다 (E1, 2문장)
+LONG_UTTERANCE_CHARS = 16
+ORDER_NO_CUE_CHARS = 12   # 주문 단서 없는 메뉴 이름 + 다른 말("걔는 맨날 바닐라 라떼만 마시더라")은 이 길이부터 LLM이 다시 봄
 KEYWORD_INTENTS = frozenset({"confirm", "deny", "cancel", "checkout", "ask_recommend", "preference", "reject_feedback",
-                             "help", "repeat", "add_more", "remove_item", "change_qty", "set_option", "staff", "out_of_scope"})
+                             "help", "repeat", "add_more", "change_qty", "set_option"})
+# 메뉴 이름을 대고 빼는 말("바닐라 라떼 없애 주세요")은 규칙이 확실하다: LLM이 한 잔 줄이기로 바꿨다 (E1)
+
+
+def weak_rule_result(nlu: NLU, rule: Intent, text: str) -> bool:
+    """규칙이 긴 말 속 단어 하나로 정했거나, 주문 단서 없이 메뉴 이름만 걸린 다른 말인가 (LLM이 잡담인지 다시 본다)."""
+    length = len(compact(normalize(text)))
+    if rule.name in KEYWORD_INTENTS and length >= LONG_UTTERANCE_CHARS:
+        return True
+    return (rule.name == "order_item" and not rule.items and not rule.bare and not nlu.order_cue(text)
+            and length >= ORDER_NO_CUE_CHARS)
 # 이보다 짧은 소리(초)가 이보다 낮은 신뢰도로 메뉴 이름 하나로만 받아 적히면 주문으로 받지 않고 다시 묻는다
 LOW_CONF_BARE_ITEM = 0.5
 SHORT_SOUND_S = 0.6
@@ -759,8 +772,7 @@ class InteractionManager:
         # 긴 말 속 단어 하나로 정한 결과는 LLM이 다시 본다: 옆 사람과의 대화 속 "모르겠", "아니", "결제", 메뉴 이름이 추천 요청·
         # 취소·결제·주문이 됐다 (11/30 19:58·20:51·21:00·21:46: "휴리스틱해서 어느 기준에 맞춰야 될지 모르겠어요" → 추천).
         # 짧은 말과 주문 단서가 있는 주문은 규칙 그대로 (빠르고 확실)
-        weak_long = (len(compact(normalize(text))) >= LONG_UTTERANCE_CHARS
-                     and (rule.name in KEYWORD_INTENTS or (rule.name == "order_item" and not self.nlu.order_cue(text))))
+        weak_long = weak_rule_result(self.nlu, rule, text)
         if rule.name != "unknown" and not missed_multi and not weak_long:
             return None
         if self.cues.get("attention") == "away" and not missed_multi and not weak_long:

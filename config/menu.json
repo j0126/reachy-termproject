@@ -8,8 +8,8 @@
     {
       "id": "americano",
       "name": {"ko": "아메리카노", "en": "Americano"},
-      "aliases": ["아메리카노", "아메", "아아", "뜨아", "americano", "black coffee"],
-      "alias_options": {"아아": {"temp": "ice"}, "뜨아": {"temp": "hot"}},
+      "aliases": ["아메리카노", "아메", "아아", "뜨아", "따아", "americano", "black coffee"],
+      "alias_options": {"아아": {"temp": "ice"}, "뜨아": {"temp": "hot"}, "따아": {"temp": "hot"}},
       "category": "coffee", "price": 4000,
       "temps": ["hot", "ice"], "sizes": ["regular", "large"],
       "sweetness": 0, "caffeine": true, "tags": ["coffee", "bitter", "classic"],
@@ -42,7 +42,7 @@
     {
       "id": "caramel_macchiato",
       "name": {"ko": "캐러멜 마키아토", "en": "Caramel Macchiato"},
-      "aliases": ["캐러멜마키아토", "카라멜마키아토", "카라멜마끼아또", "캐러멜마끼아또", "마키아토", "마끼아또", "caramel macchiato", "macchiato"],
+      "aliases": ["캐러멜마키아토", "카라멜마키아토", "카라멜마끼아또", "캐러멜마끼아또", "카라멜마키아또", "캐러멜마키아또", "마키아토", "마끼아또", "마키아또", "caramel macchiato", "macchiato"],
       "category": "coffee", "price": 5500,
       "temps": ["hot", "ice"], "sizes": ["regular", "large"],
       "sweetness": 3, "caffeine": true, "tags": ["coffee", "milky", "sweet"],

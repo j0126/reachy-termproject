@@ -538,9 +538,12 @@ def check_postures(run: Run) -> Check:
         return c
     rocks = 0
     prev = "neutral"
+    # 감정 모션(Aha! 등)이 도는 동안의 갸웃은 모션의 일부: 자세 흔들로 세지 않는다 (11/30 23:44 오탐: 추천 때마다 4–5°)
+    motions = [(e["t"], e["t"] + float(e.get("duration_s", 0.0)) + 0.4) for e in run.of("robot.motion_started")]
     for e in postures:
         name, t = e.get("posture", ""), e["t"]
-        if "tilt" not in (name, prev):
+        in_motion = any(a - 0.2 <= t <= b for a, b in motions)
+        if "tilt" not in (name, prev) and not in_motion:
             seg = window(run.meas, "roll", t, t + 1.0)
             if len(seg) >= 3 and float(np.abs(seg - seg[0]).max()) > ROCK_DEG:
                 rocks += 1

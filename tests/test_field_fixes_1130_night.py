@@ -519,3 +519,32 @@ def test_lets_go_to_the_menu_goes_to_the_menu(h: Harness) -> None:
     _rec_flow(h)
     h.say("아니, 메뉴로 나가자.")                             # 예전: 히비스커스 티를 또 추천
     assert h.state == "MENU" and h.out.last_say().say == "menu_ok"
+
+
+# ---- 12/1 E1 (규칙 모르는 사람이 쓴 문장 세트로 찾은 빈틈) ---------------------------------------------------
+def test_multi_drink_orders_with_shared_options_and_each(nlu: NLU) -> None:
+    lines = lambda t: [(e["item"], e["qty"], e["temp"], e["size"]) for e in nlu.parse(t, "menu").items]  # noqa: E731
+    assert lines("녹차라떼 두 잔이랑 카페모카 한 잔 모두 따뜻하게") == [("green_tea_latte", 2, "hot", None),
+                                                                ("cafe_mocha", 1, "hot", None)]
+    assert lines("히비스커스랑 자몽허니티 하나씩이요") == [("hibiscus_tea", 1, None, None), ("honey_grapefruit_tea", 1, None, None)]
+    assert lines("카페모카 하나 아인슈페너 하나") == [("cafe_mocha", 1, None, None), ("einspanner", 1, None, None)]
+    assert lines("a latte and a mocha, both iced please") == [("latte", None, "ice", None), ("cafe_mocha", None, "ice", None)]
+    # 수량 뒤에 옵션이 오면 어느 메뉴 것인지 모호: 나누지 않고 LLM에 맡긴다 (규칙은 한 메뉴만)
+    assert nlu.parse("아메리카노 4잔 따뜻한거 작은거 라떼 시원한거 작은거 3잔", "menu").items == []
+    assert nlu.parse("딸기랑 바닐라 중에 뭐가 나아요?", "menu").name == "compare"
+
+
+def test_more_aliases_and_remove_words(nlu: NLU) -> None:
+    it = nlu.parse("따아 한 잔요", "menu")
+    assert (it.item, it.temp) == ("americano", "hot")
+    assert nlu.parse("카라멜 마키아또 주세요", "menu").item == "caramel_macchiato"
+    assert nlu.parse("카페모카 없애 주세요", "cart").name == "remove_item"
+
+
+def test_allergy_is_never_handed_to_the_llm_and_chatter_with_drink_names_is(h: Harness) -> None:
+    """E1: LLM 확인이 "우유 알레르기가 있어서요"를 잡담으로 바꿔 직원을 부르지 않았다 → 직원·알레르기는 규칙 그대로."""
+    h.human("ENGAGED")
+    h.touch("start")
+    assert h.fsm.llm_request("혹시 두유로 바꿀 수 있어요? 제가 우유 알레르기가 있어서요") is None
+    assert h.fsm.llm_request("걔는 맨날 바닐라 라떼만 마시더라 질리지도 않나 봐") is not None   # 주문 단서 없는 메뉴 이름
+    assert h.fsm.llm_request("바닐라 라떼요") is None                                            # 짧은 주문은 규칙 그대로
