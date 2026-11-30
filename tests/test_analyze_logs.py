@@ -193,3 +193,40 @@ def test_a_wrong_sold_out_alternative_or_option_is_a_failure() -> None:
     assert not analyze_logs.goal_match([{"item": "latte", "qty": 1, "temp": "ice", "size": "regular"}], goal, ["cafe_mocha"])
     assert not analyze_logs.goal_match([{"item": "cafe_mocha", "qty": 1, "temp": "hot", "size": "regular"}], goal, ["cafe_mocha"])
     assert not analyze_logs.goal_match([], goal, ["cafe_mocha"])
+
+
+def test_success_follows_what_the_participant_said_and_first_try_is_counted(tmp_path: Path) -> None:
+    """12/1 기준: 시행자가 카드와 다른 옵션을 말하고("작은 거") 로봇이 말한 대로 담았으면 성공 (같은 과제 구조).
+    카드 그대로 기준(card_match)도 남긴다. 결제 안내 전 손님 입력이 과제 최소 횟수를 넘으면 '재시도 후 성공'."""
+    import json
+
+    utter = lambda t, text: {"t": t, "kind": "speech.utterance", "text": text}  # noqa: E731
+    records = [{"t": 0.0, "kind": "llm.starting", "pid": 1}]
+    # 1) 첫 시도 성공: 주문 한 번 + "네" (E2-1 최소 2번)
+    records += _trial(1.0, "E2-1", 1) + [utter(2.0, "아이스 아메리카노 라지 한 잔"), utter(5.0, "네"),
+                                         {"t": 6.0, "kind": "act", "act": "pay_request"}, utter(8.0, "감사합니다"),
+                                         {"t": 20.0, "kind": "order.done", "lines": [
+                                             {"item": "americano", "qty": 1, "temp": "ice", "size": "large"}]}]
+    # 2) 카드와 다르게 말함("작은 거") + 사이즈를 다시 물어 3번: 말한 대로 담았으니 성공, 재시도 후
+    records += _trial(30.0, "E2-1", 2) + [utter(31.0, "아이스 아메리카노 주세요"), utter(34.0, "작은 거"), utter(37.0, "네"),
+                                          {"t": 38.0, "kind": "act", "act": "pay_request"},
+                                          {"t": 50.0, "kind": "order.done", "lines": [
+                                              {"item": "americano", "qty": 1, "temp": "ice", "size": "regular"}]}]
+    # 3) 빼고 따로 세는 시행 (값이 문자열)
+    records += _trial(60.0, "E2-1", 3) + [
+        {"t": 80.0, "kind": "order.done", "lines": [{"item": "latte", "qty": 1, "temp": "hot", "size": "regular"}]}]
+    sessions = analyze(tmp_path, records)
+    goals = json.loads(GOALS.read_text(encoding="utf-8"))
+    run = sessions[0]["file"]
+    spoken = {f"{run}#2": {"note": "카드 라지, 시행자 '작은 거'",
+                           "lines": [{"item": "americano", "qty": 1, "temp": "ice", "size": "regular"}]},
+              f"{run}#3": "시행자가 과제를 잘못 앎"}
+    analyze_logs.score_goals(sessions, goals, spoken)
+    assert [s["e2_result"] for s in sessions] == ["success", "success", "excluded"]
+    assert [s["turns_to_pay"] for s in sessions[:2]] == [2, 3]       # 결제 안내 뒤의 "감사합니다"는 세지 않음
+    assert [s["e2_path"] for s in sessions[:2]] == ["first_try", "recovered"]
+    assert [s["card_match"] for s in sessions[:2]] == [True, False]
+    assert sessions[1]["goal_source"] == "spoken" and sessions[1]["e2_note"].startswith("카드 라지")
+    lines = analyze_logs.summarize_e2(sessions, goals)
+    total = [line for line in lines if line.startswith("  전체")][0]
+    assert "성공 2/2" in total and "첫 시도 성공 1/2" in total and "카드 그대로 기준 1/2" in total and "제외 1번" in total

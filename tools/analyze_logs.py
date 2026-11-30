@@ -34,7 +34,8 @@ COLUMNS = ["file", "session", "participant", "condition", "trial_condition", "co
            "help_offers", "seek_help", "recommendations", "rejections", "explains", "card_insert_s",
            "card_retries", "wrong_step_cards", "sold_out_recovery_s", "repair_recovery_s", "median_asr_s",
            "median_reply_s", "staff_calls", "staff_reasons", "total_won", "items",
-           "llm", "order", "goal_match", "e2_result"]  # E2: 과제 카드와 비교 (--goals, docs/e2_task_cards.md)
+           "llm", "order", "goal_source", "goal_match", "card_match", "e2_result", "e2_path", "turns_to_pay",
+           "extra_turns", "e2_note"]  # E2: 과제 카드와 비교 (--goals, docs/e2_task_cards.md)
 FEATURE_KEYS = ("motion", "gaze", "status_strip", "slot_led")  # 조건 A는 넷 다 끔, B는 다 켬 (app.py와 같음)
 # 오퍼레이터가 손님·센서 대신 한 입력 (설정 동작인 reset·trial·condition·feature·stock·context는 제외)
 ASSIST_ACTIONS = {"say", "speech_start", "card", "touch", "faces", "force_state", "lang"}
@@ -72,7 +73,7 @@ def new_session(file: str, rec: dict[str, Any], trial: dict[str, str], condition
             "help_offers": 0, "seek_help": 0, "recommendations": 0, "rejections": 0, "explains": 0,
             "card_retries": 0, "wrong_step_cards": 0, "card_insert_s": None, "sold_out_recovery_s": None,
             "repair_recovery_s": None, "total_won": None, "items": None, "staff_calls": 0, "staff_reasons": "",
-            "llm": "", "order": "", "_lines": None, "_alts": [],
+            "llm": "", "order": "", "_lines": None, "_alts": [], "turns_to_pay": 0,
             "_pay_t": None, "_utter_t": None, "_replies": [], "_asr": [], "_sold_out_t": None, "_repair_t": None}
 
 
@@ -120,15 +121,38 @@ def goal_match(lines: list[dict[str, Any]] | None, goal: dict[str, Any], alts: l
     return True
 
 
-def score_goals(sessions: list[dict[str, Any]], goals: dict[str, Any]) -> None:
+def session_key(s: dict[str, Any]) -> str:
+    """E2 시행을 가리키는 이름: 실행 폴더#세션 번호 (예: 20261201_012725#22)."""
+    return f"{s.get('file')}#{s.get('session')}"
+
+
+def score_goals(sessions: list[dict[str, Any]], goals: dict[str, Any],
+                spoken: dict[str, Any] | None = None) -> None:
+    """결제한 주문을 시행자가 의도한 주문과 비교한다 (12/1 기준).
+
+    의도한 주문은 카드, 시행자가 카드와 다른 옵션·메뉴를 말했으면(같은 과제 구조 안에서) spoken[실행폴더#세션]["lines"].
+    spoken 값이 문자열이면 그 시행은 빼고 따로 센다 (excluded). 카드 그대로 비교한 결과도 card_match에 남긴다.
+    e2_path: 성공한 시행 중 결제 전 손님 입력(말·터치)이 과제의 최소 횟수(카드 min_turns) 이하면 first_try, 넘으면 recovered."""
+    spoken = spoken or {}
     for s in sessions:
         goal = goals.get(s.get("task") or "")
         lines, alts = s.pop("_lines", None), s.pop("_alts", [])
         s["order"] = order_text(lines)
+        s["e2_note"], s["goal_source"], s["e2_path"], s["extra_turns"] = "", "", "", None
         if not isinstance(goal, dict):
-            s["goal_match"], s["e2_result"] = None, ""
+            s["goal_match"], s["card_match"], s["e2_result"] = None, None, ""
             continue
-        ok = s["outcome"] == "done" and goal_match(lines, goal, alts)
+        done = s["outcome"] == "done"
+        s["card_match"] = done and goal_match(lines, goal, alts)
+        override = spoken.get(session_key(s))
+        if isinstance(override, str):
+            s["goal_match"], s["e2_result"], s["e2_note"] = None, "excluded", override
+            continue
+        target = goal
+        s["goal_source"] = "card"
+        if isinstance(override, dict):
+            target, s["goal_source"], s["e2_note"] = override, "spoken", str(override.get("note", ""))
+        ok = done and goal_match(lines, target, alts)
         s["goal_match"] = ok
         if not ok or (s.get("duration_s") or 0.0) > E2_MAX_S:
             s["e2_result"] = "fail"
@@ -136,6 +160,11 @@ def score_goals(sessions: list[dict[str, Any]], goals: dict[str, Any]) -> None:
             s["e2_result"] = "assisted"
         else:
             s["e2_result"] = "success"
+        min_turns = goal.get("min_turns")
+        if isinstance(min_turns, int):
+            s["extra_turns"] = max(0, int(s.get("turns_to_pay") or 0) - min_turns)
+            if s["e2_result"] == "success":
+                s["e2_path"] = "first_try" if s["extra_turns"] == 0 else "recovered"
 
 
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -151,29 +180,54 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
 def summarize_e2(sessions: list[dict[str, Any]], goals: dict[str, Any]) -> list[str]:
     rows = [s for s in sessions if s.get("e2_result")]
     out: list[str] = []
+
+    def rate(k: int, n: int) -> str:
+        if n == 0:
+            return "0/0"
+        lo, hi = wilson(k, n)
+        return f"{k}/{n} ({k / n * 100:.0f}%, 95% {lo * 100:.0f}–{hi * 100:.0f}%)"
+
+    def describe(items: list[dict[str, Any]]) -> tuple[str, str]:
+        valid = [s for s in items if s["e2_result"] != "excluded"]
+        k = sum(1 for s in valid if s["e2_result"] == "success")
+        first = sum(1 for s in valid if s.get("e2_path") == "first_try")
+        assisted = sum(1 for s in valid if s["e2_result"] == "assisted")
+        extra = [s["extra_turns"] for s in valid if s.get("extra_turns") is not None]
+        card = sum(1 for s in valid if s.get("card_match"))
+        spoken_n = sum(1 for s in valid if s.get("goal_source") == "spoken")
+        main = f"성공 {rate(k, len(valid))}, 첫 시도 성공 {rate(first, len(valid))}"
+        notes = []
+        if assisted:
+            notes.append(f"도움 받은 성공 {assisted}")
+        if extra:
+            notes.append(f"추가 입력 평균 {statistics.mean(extra):.1f}번")
+        if spoken_n:
+            notes.append(f"카드와 다르게 말한 {spoken_n}번 포함, 카드 그대로 기준 {card}/{len(valid)}")
+        if len(valid) < len(items):
+            notes.append(f"제외 {len(items) - len(valid)}번")
+        return main, ", ".join(notes)
+
     groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for s in rows:
         groups.setdefault((s.get("task", ""), s.get("llm", "")), []).append(s)
     for (task, llm), items in sorted(groups.items()):
-        k = sum(1 for s in items if s["e2_result"] == "success")
-        a = sum(1 for s in items if s["e2_result"] == "assisted")
-        lo, hi = wilson(k, len(items))
-        times = [s["duration_s"] for s in items if s["e2_result"] == "success" and s.get("duration_s") is not None]
+        valid = [s for s in items if s["e2_result"] != "excluded"]
+        times = [s["duration_s"] for s in valid if s["e2_result"] == "success" and s.get("duration_s") is not None]
         med = f", 완료 시간 중앙값 {statistics.median(times):.0f} s" if times else ""
         name = goals.get(task, {}).get("name", "") if isinstance(goals.get(task), dict) else ""
-        out.append(f"  {task} {name} (LLM {llm or '?'}): 성공 {k}/{len(items)} ({k / len(items) * 100:.0f}%, 95% "
-                   f"{lo * 100:.0f}–{hi * 100:.0f}%), 도움 받은 성공 {a}{med}")
+        main, notes = describe(items)
+        out.append(f"  {task} {name} (LLM {llm or '?'}): {main}{med}" + (f" ({notes})" if notes else ""))
     for llm in sorted({s.get("llm", "") for s in rows}):
-        items = [s for s in rows if s.get("llm", "") == llm]
-        k = sum(1 for s in items if s["e2_result"] == "success")
-        lo, hi = wilson(k, len(items))
-        out.append(f"  전체 (LLM {llm or '?'}): 성공 {k}/{len(items)} ({k / len(items) * 100:.0f}%, 95% {lo * 100:.0f}–{hi * 100:.0f}%)")
+        main, notes = describe([s for s in rows if s.get("llm", "") == llm])
+        out.append(f"  전체 (LLM {llm or '?'}): {main}" + (f" ({notes})" if notes else ""))
     return out
 
 
 def count_input(session: dict[str, Any], rec: dict[str, Any], t: float) -> None:
     """손님 입력 하나 (세션 안의 것, 또는 세션을 시작한 첫 입력)."""
     kind = rec.get("kind")
+    if session.get("_pay_t") is None:
+        session["turns_to_pay"] += 1  # 결제 안내 전까지의 손님 입력 (E2 첫 시도 판정)
     if kind == "speech.utterance":
         session["utterances"] += 1
         session["_utter_t"] = t
@@ -334,6 +388,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", default=str(ROOT / "logs" / "summary_sessions.csv"), help="세션별 CSV 경로")
     parser.add_argument("--only-trials", action="store_true", help="참가자 ID가 기록된 세션만")
     parser.add_argument("--goals", help="E2 과제 카드 JSON (results/eval/e2_goals.json): 결제한 주문과 비교해 성공·실패")
+    parser.add_argument("--spoken", help="E2 시행자가 실제로 말한 주문 JSON {실행폴더#세션: {lines, note}} "
+                                         "(results/eval/e2_spoken.json): 카드와 다른 옵션·메뉴를 말한 시행은 그 주문과 비교. "
+                                         "값이 문자열이면 그 시행은 빼고 따로 센다")
     args = parser.parse_args(argv)
 
     files: list[Path] = []
@@ -354,7 +411,11 @@ def main(argv: list[str] | None = None) -> int:
     goals: dict[str, Any] = {}
     if args.goals:
         goals = json.loads(Path(args.goals).read_text(encoding="utf-8"))
-    score_goals(sessions, goals)
+    spoken: dict[str, Any] = {}
+    if args.spoken:
+        spoken = {k: v for k, v in json.loads(Path(args.spoken).read_text(encoding="utf-8")).items()
+                  if not k.startswith("_")}
+    score_goals(sessions, goals, spoken)
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)

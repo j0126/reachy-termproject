@@ -1188,6 +1188,25 @@ class InteractionManager:
         if line is None:
             self._enter(S.MENU, now)
             return
+        if it.name == "order_item" and len(it.items) > 1 and line.item_id in {e["item"] for e in it.items}:
+            # 옵션을 묻는 중 묻던 메뉴가 들어간 여러 메뉴 주문을 통째로 말함 (12/1 E2: "카페라떼" → 온도 질문 → "카페라떼 아이스
+            # 레귤러 2잔과 바닐라 라떼 따뜻한 라지 1잔"): 묻던 메뉴와 남은 순서를 이 말로 바꾼다. 예전에는 묻던 메뉴의 옵션만 받고
+            # 바닐라 라떼를 버렸다. 이미 장바구니에 같은 줄로 담긴 메뉴는 다시 담지 않는다
+            def in_cart(e: dict[str, Any]) -> bool:
+                return any(c.item_id == e["item"] and c.qty == (e["qty"] or 1) and e["temp"] in (None, c.temp)
+                           and e["size"] in (None, c.size) for c in session.cart.lines)
+
+            rest = [e for e in it.items if not in_cart(e)]
+            self.log.log("options.restated", items=[e["item"] for e in it.items], skipped=len(it.items) - len(rest))
+            session.pending, session.queue = None, []
+            if len(rest) == 1:
+                e = rest[0]
+                it = Intent("order_item", text=it.text, lang=it.lang, item=e["item"], qty=e["qty"], temp=e["temp"],
+                            size=e["size"], notes=list(e.get("notes") or []))
+            else:
+                it = Intent("order_item", text=it.text, lang=it.lang, item=rest[0]["item"], items=rest)
+            self._order_item(it, now)
+            return
         if it.name == "set_option" or (it.name == "order_item" and it.item == line.item_id):
             self._temp_notice(line.item_id, it.temp)
             self._apply_options(line, it.temp, it.size, it.qty)  # "아이스 두 잔": 옵션과 수량을 같이
@@ -1666,16 +1685,29 @@ class InteractionManager:
 
     def _restates_cart_item(self, it: Intent) -> bool:
         """장바구니 확인 중 이미 담긴 메뉴를 다시 말함 (더 담는 말이 아님): "이렇게 딸기 라떼", "따뜻한 딸기 라떼는…".
-        11/30 23:25: "이렇게 딸기 라떼."가 새 주문이 되어 사이즈를 묻고 딸기 라떼가 두 잔이 됐다."""
-        if it.items or it.more or it.qty or it.change or it.rejected_items or not it.item:
+        11/30 23:25: "이렇게 딸기 라떼."가 새 주문이 되어 사이즈를 묻고 딸기 라떼가 두 잔이 됐다.
+        12/1: 수량까지 담긴 그대로 되풀이한 주문("아이스 아메리카노 라지 한 잔 주세요", 여러 메뉴 한 문장)도 두 배로 담겼다."""
+        if it.more or it.change or it.rejected_items or "추가" in it.text:
             return False
-        if "추가" in it.text:
+        if it.items:
+            return all(self._same_as_cart_line(e["item"], e["qty"], e["temp"], e["size"]) for e in it.items)
+        if not it.item:
             return False
+        if it.qty:
+            return self._same_as_cart_line(it.item, it.qty, it.temp, it.size)
         return any(line.item_id == it.item for line in self._s().cart.lines)
+
+    def _same_as_cart_line(self, item: str | None, qty: int | None, temp: str | None, size: str | None) -> bool:
+        return any(line.item_id == item and line.qty == (qty or 1) and temp in (None, line.temp)
+                   and size in (None, line.size) for line in self._s().cart.lines)
 
     def _restated_cart_item(self, it: Intent, now: float) -> None:
         """다른 옵션을 말했으면 그 줄을 고치고(없는 온도면 안내만), 같으면 '그렇게 담겨 있어요'."""
         session = self._s()
+        if it.items:  # 여러 메뉴를 담긴 그대로 다시 말함
+            self._act("cart_unchanged", say="cart_unchanged", listen="yesno")
+            self.awaiting_since = now
+            return
         line = [ln for ln in session.cart.lines if ln.item_id == it.item][-1]
         if self._temp_unavailable(line.item_id, it.temp):
             self._temp_notice(line.item_id, it.temp)  # "딸기 라떼는 아이스로만 있어요": 같은 메뉴를 한 줄 더 만들지 않는다

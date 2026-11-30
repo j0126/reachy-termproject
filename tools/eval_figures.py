@@ -147,30 +147,43 @@ def g5_before_after(before: dict, after: dict, path: Path) -> None:
 
 
 def e2_tasks(csv_path: Path, path: Path) -> None:
-    """E2 과제별 성공·도움 받은 성공·실패 (analyze_logs.py --goals의 CSV)."""
+    """E2 과제별 첫 시도 성공·재시도 후 성공·도움 받은 성공·실패·제외 (analyze_logs.py --goals [--spoken]의 CSV)."""
     rows = [r for r in csv.DictReader(csv_path.open(encoding="utf-8-sig")) if r.get("e2_result")]
     if not rows:
         return
+
+    def kind(r: dict[str, str]) -> str:
+        if r["e2_result"] == "success":
+            return "recovered" if r.get("e2_path") == "recovered" else "first_try"
+        return r["e2_result"]
+
     keys = sorted({(r["task"], r.get("llm", "")) for r in rows})
-    colors = {"success": ("성공", "#0ca30c"), "assisted": ("도움 받은 성공", "#fab219"), "fail": ("실패", "#d03b3b")}
+    colors = {"first_try": ("첫 시도 성공", "#0ca30c"), "recovered": ("재시도 후 성공", "#fab219"),
+              "assisted": ("도움 받은 성공", "#ec835a"), "fail": ("실패", "#d03b3b"), "excluded": ("제외", "#b4b8bf")}
+    present = [key for key in colors if any(kind(r) == key for r in rows)]
     fig, ax = plt.subplots(figsize=(8.5, 1.2 + 0.55 * len(keys)))
     for row, (task, llm) in enumerate(reversed(keys)):
         items = [r for r in rows if (r["task"], r.get("llm", "")) == (task, llm)]
         left = 0
-        for key, (_label, color) in colors.items():
-            k = sum(1 for r in items if r["e2_result"] == key)
+        for key in present:
+            k = sum(1 for r in items if kind(r) == key)
             if k:
-                ax.barh(row, k, left=left, height=0.55, color=color, edgecolor=SURFACE, linewidth=2)
-                ax.text(left + k / 2, row, str(k), ha="center", va="center", fontsize=10, color=INK)
+                ax.barh(row, k, left=left, height=0.55, color=colors[key][1], edgecolor=SURFACE, linewidth=2)
+                ax.text(left + k / 2, row, str(k), ha="center", va="center", fontsize=10,
+                        color="#0b0b0b" if key == "recovered" else INK)
             left += k
-        ax.text(left + 0.15, row, f"{sum(1 for r in items if r['e2_result'] == 'success')}/{len(items)}",
-                va="center", fontsize=9, color=INK2)
+        valid = [r for r in items if r["e2_result"] != "excluded"]
+        ok = sum(1 for r in valid if r["e2_result"] == "success")
+        first = sum(1 for r in valid if kind(r) == "first_try")
+        ax.text(left + 0.15, row, f"성공 {ok}/{len(valid)} · 첫 시도 {first}", va="center", fontsize=9, color=INK2)
     ax.set_yticks(range(len(keys)), [f"{t} (LLM {l or '?'})" for t, l in reversed(keys)])
     ax.set_xlabel("시행 수")
-    ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(integer=True))
-    ax.set_title("E2 과제 성공 (실제 로봇, 결제한 주문이 카드와 같으면 성공)", loc="left", pad=28)
-    handles = [plt.Rectangle((0, 0), 1, 1, color=c) for _, c in colors.values()]
-    ax.legend(handles, [lab for lab, _ in colors.values()], ncol=3, frameon=False, loc="lower left",
+    most = max(len([r for r in rows if (r["task"], r.get("llm", "")) == key]) for key in keys)
+    ax.set_xlim(0, most * 1.35)  # 오른쪽에 성공 수 글자 자리
+    ax.set_xticks(range(0, most + 1, max(1, most // 6)))
+    ax.set_title("E2 과제 성공 (실제 로봇, 결제한 주문이 손님이 말한 주문과 같으면 성공)", loc="left", pad=28)
+    handles = [plt.Rectangle((0, 0), 1, 1, color=colors[key][1]) for key in present]
+    ax.legend(handles, [colors[key][0] for key in present], ncol=len(present), frameon=False, loc="lower left",
               bbox_to_anchor=(0, 1.0), fontsize=10)
     _clean(ax)
     fig.tight_layout()
