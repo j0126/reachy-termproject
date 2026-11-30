@@ -105,3 +105,25 @@ def test_default_gaze_keeps_hw4_motion_clearance(sim):
     results = [(sim.clearance_mm(s), name) for name, s in targets(motion)]
     worst = min(results)
     assert worst[0] >= HW4_MOTION_FLOOR_MM, results
+
+
+def test_look_around_and_bored_posture_keep_clearance(sim):
+    """둘러보기 양 끝(평소 ±20°, 지루함 ±11°)에서 고개를 가장 들거나 숙일 때, 지루함은 한숨이 가장 깊을 때 잰다."""
+    from reachy_cafe.robot.motion import (BORED_WANDER_AMP_DEG, SIGH_DOWN_S, WANDER_AMP_DEG)
+
+    rob = load_config(env={})["robot"]
+    motion = load_config(env={})["motion"]
+    player = MotionPlayer(MockBackend(structure="robot"), motion_cfg=motion,
+                          screen_point=rob["screen_point"], slot_point=rob["slot_point"])
+    player.set_gaze("wander")
+    results = []
+    for bored, amp, pitches in ((False, WANDER_AMP_DEG, (-4.0, 0.0)), (True, BORED_WANDER_AMP_DEG, (-1.0, 1.0))):
+        for side in (1.0, -1.0):
+            for pitch in pitches:
+                now = time.perf_counter()
+                player._wander_seg = (now - 10.0, 1.0, side * amp, pitch, side * amp, pitch, now + 100.0)
+                player._bored_since = (now - 5.0) if bored else None
+                player._sigh_t = (now - SIGH_DOWN_S - 0.2) if bored else None
+                state = player.guard.project(clamp_state(player._target_state(now, REST)))
+                results.append((sim.clearance_mm(state), bored, side * amp, pitch))
+    assert min(results)[0] >= HW4_MOTION_FLOOR_MM, results

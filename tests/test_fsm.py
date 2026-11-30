@@ -162,6 +162,8 @@ def test_card_out_of_order_and_removed_during_processing(h: Harness) -> None:  #
     h.card("in")
     h.advance(0.5)
     h.card("out")
+    assert h.state == "PAY_PROCESSING"                  # 바로 실패로 보지 않는다 (card_out_grace_s, 11/30)
+    h.advance(1.1)
     assert h.state == "PAY_WAIT_CARD"
     retry = h.out.last_say()
     assert retry.say == "card_reinsert" and retry.motion == "failure"

@@ -344,3 +344,128 @@ def test_follow_and_touch_glances_are_off_by_default(cfg: dict[str, Any], menu: 
 
     kinds = asyncio.run(run())
     assert "robot.glance" not in kinds and "joint_attention" not in kinds
+
+
+# ---- 9. 11/30 20:13: 대기 중 지루함이 뚝뚝 끊기고 지루해 보이지 않음 ----------------------------------------
+def test_bored_idle_is_a_posture_not_a_clip() -> None:
+    import math
+
+    pytest.importorskip("reachy_mini")
+    from reachy_motion.library.pose import REST
+
+    from reachy_cafe.robot.motion import BORED_ANT, BORED_PITCH
+    from test_field_fixes_1129_night import _player
+
+    p = _player()
+    p.set_gaze("wander")
+    now = time.perf_counter()
+    p._wander_seg = (now - 10.0, 1.0, 9.0, 0.0, 9.0, 0.0, now + 100.0)   # 9° 쪽을 보고 멈춰 있음
+    before = p._target_state(now, REST)
+    p._start_bored()
+    assert p._bored_weight(time.perf_counter()) < 0.05    # 바로 툭 떨어지지 않는다
+    p._bored_since = time.perf_counter() - 3.0             # 다 들어감
+    now = time.perf_counter()
+    bored = p._target_state(now, REST)
+    assert bored.head.pitch - before.head.pitch == pytest.approx(BORED_PITCH, abs=math.radians(0.5))   # 고개 조금 숙임
+    assert bored.antennas[0] - before.antennas[0] == pytest.approx(BORED_ANT[0], abs=0.01)           # 안테나 처짐
+    p.cancel_idle_motion()                                  # 사람이 옴: 부드럽게 풀림
+    t0 = time.perf_counter()
+    assert 0.5 < p._bored_weight(t0 + 0.1) < 1.0 and p._bored_weight(t0 + 0.7) == 0.0
+    p.close()
+
+
+def _wander_track(p, seconds: float, bored: bool) -> tuple[list[float], list[float], list[tuple]]:
+    """둘러보기를 50 Hz로 seconds만큼 돌려 기본 시선 yaw(도)·pitch와 구간들을 모은다."""
+    import math
+
+    from reachy_motion.library.pose import REST
+
+    p.set_gaze("wander")
+    t0 = time.perf_counter()
+    if bored:
+        p._bored_since = t0 - 5.0
+    yaws, pitches, segs = [], [], []
+    for i in range(int(seconds * 50)):
+        st = p._target_state(t0 + i * 0.02, REST)
+        yaws.append(math.degrees(p._base[0]))
+        pitches.append(math.degrees(st.head.pitch))
+        if not segs or segs[-1] != p._wander_seg:
+            segs.append(p._wander_seg)
+    return yaws, pitches, segs
+
+
+@pytest.mark.parametrize("bored", [False, True])
+def test_look_around_moves_quickly_then_holds_instead_of_creeping(bored: bool) -> None:
+    """11/30 20:29: 14 s 사인(최고 5°/s)으로 천천히 훑으면 실제 로봇이 덜덜·멈칫했다 (명령은 매끄러웠음).
+    모터는 1–10°/s 명령에서 14–38% 멈칫하고 15°/s 넘으면 1% 이하 → 보고 멈췄다가 빠르게 옮긴다."""
+    import numpy as np
+
+    pytest.importorskip("reachy_mini")
+    from reachy_cafe.robot.motion import BORED_WANDER_AMP_DEG, WANDER_AMP_DEG
+    from test_field_fixes_1129_night import _player
+
+    p = _player()
+    yaws, _, segs = _wander_track(p, 60.0, bored)
+    v = np.abs(np.diff(yaws)) * 50.0
+    creep = float(np.mean((v > 1.0) & (v < 10.0)))
+    still = float(np.mean(v < 0.05))
+    assert creep < 0.12, creep                    # 예전 사인: 시간의 약 90%가 1–10°/s
+    assert still > (0.6 if bored else 0.45), still   # 대부분은 한 곳을 보고 멈춰 있다
+    amp = BORED_WANDER_AMP_DEG if bored else WANDER_AMP_DEG
+    assert max(abs(y) for y in yaws) <= amp + 1e-6
+    big = [s for s in segs[1:] if abs(s[4] - s[2]) >= 8.0]
+    assert big and all(abs(s[4] - s[2]) / s[1] >= 13.0 for s in big)    # 옮길 때 평균 속도 (최고는 1.875배)
+    p.close()
+
+
+def test_bored_sigh_happens_while_holding() -> None:
+    import math
+
+    pytest.importorskip("reachy_mini")
+    from reachy_cafe.robot.motion import SIGH_PITCH
+    from test_field_fixes_1129_night import _player
+
+    p = _player()
+    yaws, pitches, segs = _wander_track(p, 30.0, bored=True)
+    assert p._sigh_t is not None                           # 30 s 안에 한숨이 있었다
+    deepest = max(pitches)
+    assert deepest - min(pitches) >= math.degrees(SIGH_PITCH) - 0.5
+    # 한숨이 가장 깊을 때 고개는 옮기는 중이 아니다
+    i = pitches.index(deepest)
+    assert abs(yaws[i] - yaws[i - 5]) < 0.05
+    p.close()
+
+
+def test_player_does_not_play_the_boredom_clip_by_default() -> None:
+    pytest.importorskip("reachy_mini")
+    from test_field_fixes_1129_night import _player
+
+    p = _player()
+    played: list[str] = []
+    p.play = lambda *a, **k: played.append(a[0])          # type: ignore[method-assign]
+    p.set_idle("boredom", "expressive", 0.05)
+    p.start()
+    try:
+        time.sleep(0.3)
+        assert played == [] and p._bored_since is not None
+    finally:
+        p.close()
+
+
+def test_gaze_eases_back_after_a_motion_is_cut() -> None:
+    import math
+
+    pytest.importorskip("reachy_mini")
+    from reachy_motion.library.pose import Pose6, RobotState
+
+    from test_field_fixes_1129_night import _player
+
+    p = _player()
+    cur = RobotState(head=Pose6(), antennas=(0.0, 0.0), body_yaw=0.0)
+    tgt = RobotState(head=Pose6.from_deg_mm(pitch_deg=-24.0), antennas=(0.0, 0.0), body_yaw=0.0)
+    fast = p._approach(cur, tgt, 0.02)
+    p._resume_t = time.perf_counter()                      # 감정 모션이 방금 잘림
+    slow = p._approach(cur, tgt, 0.02)
+    assert abs(slow.head.pitch) < 0.4 * abs(fast.head.pitch)   # 처음엔 30% 속도 (예전: 0.2 s에 24°)
+    assert math.degrees(abs(fast.head.pitch)) == pytest.approx(120.0 * 0.02, abs=0.05)
+    p.close()

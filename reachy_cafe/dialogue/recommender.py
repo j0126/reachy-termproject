@@ -12,6 +12,8 @@ TAG_MAP = {
     "refreshing": {"refreshing", "fruity"},
     "sweet": {"sweet"},
     "milky": {"milky", "creamy"},
+    "coffee": {"coffee"},       # "커피이고 달아야 되고…" (11/30 21:46)
+    "creamy": {"creamy"},       # "휘핑크림 올라가는 걸로"
 }
 
 

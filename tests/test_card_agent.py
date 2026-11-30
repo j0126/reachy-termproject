@@ -95,3 +95,44 @@ def test_settle_time_covers_the_rc_time_constant():
     agent = load_agent()
     assert agent.GpioIO.settle_s >= 5 * 65e3 * 2.2e-6
     assert agent.KeyboardIO.settle_s == 0.0  # 키보드 시험 모드는 기다릴 이유가 없다
+
+
+def test_agent_reconnects_quickly_after_the_brain_closes_normally():
+    """11/30 21:57: 키오스크를 정상 종료하면(연결을 정상적으로 닫음) 에이전트가 끊긴 줄 모르고 다음 카드 이벤트까지 기다렸다.
+    키오스크를 다시 켜고 78 s 뒤, 손님이 카드를 꽂고 나서야 다시 붙었다."""
+    agent = load_agent()
+    agent.GpioIO = type("ReadyIO", (ChargingIO,), {"charge_s": 0.0})
+
+    async def scenario() -> int:
+        hellos = 0
+        second = asyncio.Event()
+
+        async def brain(ws, *_):
+            nonlocal hellos
+            async for raw in ws:
+                if json.loads(raw).get("type") == "hello":
+                    hellos += 1
+                    if hellos == 1:
+                        await ws.close()          # 키오스크 종료처럼 정상적으로 닫는다
+                        return
+                    second.set()
+
+        server = await websockets.serve(brain, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        args = argparse.Namespace(host="127.0.0.1", port=port, card_gpio=17, led_gpio=27, keyboard=False)
+        task = asyncio.create_task(agent.run(args))
+        try:
+            await asyncio.wait_for(second.wait(), 5.0)  # 예전: 카드 이벤트가 없으면 영영 다시 붙지 않음
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            server.close()
+            await server.wait_closed()
+        return hellos
+
+    assert asyncio.run(scenario()) == 2
+
+
+def test_agent_keeps_retrying_every_few_seconds_until_the_brain_is_up():
+    agent = load_agent()
+    assert agent.RETRY_MAX_S <= 3.0           # 예전: websockets 기본값으로 최대 90 s

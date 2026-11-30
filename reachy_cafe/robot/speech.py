@@ -62,15 +62,55 @@ HALLUCINATIONS = frozenset({
     "시청해주셔서감사합니다", "시청해주셔서고맙습니다", "구독과좋아요부탁드립니다", "구독과좋아요", "좋아요와구독부탁드립니다",
     "다음영상에서만나요", "mbc뉴스", "mbc뉴스이덕영입니다", "자막제공", "한글자막", "thankyouforwatching",
     "thanksforwatching", "pleasesubscribe", "you", "bye",
+    "thankyou",  # 0.16 s 소리가 "Thank you."로 (11/30 21:49, 사이즈 질문에 되묻기). 감사 인사는 무시해도 할 일이 없다
 })
+
+
+# 앞부분만 같아도 지어낸 말 ("한글자막 by 한효정", 11/30 21:46: 되묻기가 나왔다)
+HALLUCINATION_PREFIXES = ("한글자막", "자막제공", "시청해주셔서", "구독과좋아요", "mbc뉴스")
 
 
 def _squash(text: str) -> str:
     return re.sub(r"[\s\W_]+", "", text.lower())
 
 
+def is_hallucination(text: str) -> bool:
+    s = _squash(text)
+    return s in HALLUCINATIONS or s.startswith(HALLUCINATION_PREFIXES)
+
+
+# 한국어·영어 손님 말에는 나오지 않는 문자 (그리스·키릴·일본 가나·한자·깨진 문자 �)
+_ODD_SCRIPT = re.compile(r"[\u0370-\u03ff\u0400-\u04ff\u3040-\u30ff\u4e00-\u9fff\ufffd]")
+
+
+def garbled(text: str, speech_s: float | None) -> bool:
+    """Whisper가 짧은 소리에 지어낸 깨진 결과. 11/30 21:57: 0.19 s 소리가 "ρεί트.떴 뎔 비트.떄ел의 … � mommy …
+    떄.떄.떄…"(약 120자, 신뢰도 0.36)로 받아 적혀 장바구니 확인 중에 되묻기가 나왔다.
+    다른 문자 체계가 섞였거나, 소리 길이에 비해 글자가 너무 많으면(12자 + 1초에 20자보다 많음) 버린다."""
+    if _ODD_SCRIPT.search(text):
+        return True
+    return speech_s is not None and len(_squash(text)) > 12 + 20.0 * float(speech_s)
+
+
+def repeat_loop(text: str) -> bool:
+    """Whisper가 같은 낱말을 세 번 넘게 되풀이한 결과 (세 글자 이상인 낱말만: "네, 네, 네"는 해당하지 않음).
+
+    11/30 21:46·21:49 실제 로봇: 주변 대화·인사말 위에서 "카페모카, 카페모카, 카페모카, 카페모카"(신뢰도 0.61)와
+    "카페모카, 아인슈페모카, 아인슈페모카, 아인슈페모카"(0.63, 8.9 s)가 나와 아무도 주문하지 않았는데 주문이 시작됐다.
+    둘 다 메뉴 이름만 나열한 낮은 신뢰도 거르기(0.6)를 비껴갔다."""
+    parts = [_squash(p) for p in re.split(r"[,，.、!?\s]+", text)]
+    parts = [p for p in parts if len(p) >= 3]
+    if len(parts) < 3:
+        return False
+    return max(parts.count(p) for p in set(parts)) >= 3
+
+
 # 옵션(온도·사이즈)을 물을 때의 Whisper initial_prompt. 메뉴 이름 프롬프트에는 '라떼'가 다섯 번 들어 있어서 "레귤러"·"라지"가
 # "라떼."로 받아 적혔고, 그 말이 메뉴 주문으로 해석돼 음료가 카페라떼로 바뀌었다 (11/29 실제 로봇, 신뢰도 0.59·0.70)
+# 취향을 물을 때의 Whisper initial_prompt. 메뉴 이름 프롬프트("카페라떼, 카페모카…")에 끌려 "카페인 없는 거"가 "카페문고."·
+# "카페 입은 거."로 두 번 받아 적혔다 (11/30 22:03)
+PREF_PROMPTS = {"ko": "취향: 커피 말고, 카페인 없는 거, 덜 단 거, 달달한 거, 상큼한 거, 부드러운 거, 따뜻한 거, 시원한 거.",
+                "en": "Preferences: no coffee, caffeine-free, not too sweet, something sweet, refreshing, creamy, hot, iced."}
 OPTION_PROMPTS = {"ko": "사이즈: 레귤러, 라지. 작은 거, 큰 거. 온도: 따뜻하게, 아이스.",
                   "en": "Size: regular or large. Hot or iced."}
 
@@ -260,9 +300,13 @@ class KioskSpeech:
         self.lang = cfg["session"]["default_lang"]
         self.silence_ms = {"open": float(sp.get("silence_timeout_ms", 800)),
                            "options": float(sp.get("silence_timeout_ms", 800)),
+                           "prefs": float(sp.get("silence_timeout_ms", 800)),
                            "yesno": float(sp.get("yesno_silence_timeout_ms", 500))}
         self.context = "open"
-        self.prompt_mode = "menu"  # menu: 메뉴 이름 프롬프트 | options: 온도·사이즈 프롬프트 (OPTION_PROMPTS)
+        self.prompt_mode = "menu"  # menu: 메뉴 이름 | options: 온도·사이즈 (OPTION_PROMPTS) | prefs: 취향 (PREF_PROMPTS)
+        # 손님 말소리를 WAV로 남긴다 ([speech] save_audio, 참가자 동의가 있을 때만): 같은 소리로 채널·모델·프롬프트를 비교하려고
+        self.save_dir = (Path(events_path).parent / "audio") if sp.get("save_audio") and events_path else None
+        self._saved = 0
         self.menu_low_conf = float(sp.get("menu_list_min_conf", 0.6))
         self.min_utt_s = float(sp.get("min_utterance_s", 0.25))
         self.max_no_speech = float(sp.get("max_no_speech_prob", 0.7))
@@ -332,7 +376,7 @@ class KioskSpeech:
         from reachy_s2s.engines.vad import SAMPLE_RATE
 
         self.context = context if context in self.silence_ms else "open"
-        self.prompt_mode = "options" if self.context == "options" else "menu"
+        self.prompt_mode = self.context if self.context in ("options", "prefs") else "menu"
         # VadSegmenter는 끝점 시간을 샘플 수로 들고 있다 (engines/vad.py VadSegmenter.__init__)
         self.vad.segmenter._silence_timeout = self.silence_ms[self.context] * SAMPLE_RATE / 1000.0
 
@@ -578,10 +622,49 @@ class KioskSpeech:
             return
         if self.prompt_mode == "options":
             prompt = OPTION_PROMPTS.get(lang, OPTION_PROMPTS["ko"])
+        elif self.prompt_mode == "prefs":
+            prompt = PREF_PROMPTS.get(lang, PREF_PROMPTS["ko"])
         else:
             prompt = self.prompts.get(lang, acfg.initial_prompt)
         if acfg.language != lang or acfg.initial_prompt != prompt:
             self.asr.cfg = replace(acfg, language=lang, initial_prompt=prompt)
+
+    def audio_health(self) -> dict[str, Any]:
+        """마이크 소리가 (Wi-Fi로) 얼마나 빠졌나: 켠 뒤 지난 시간과 실제로 받은 소리 길이의 차이, 끊김(80 ms 넘게 빔) 수.
+        11/30 저녁 21:46에는 155 s 중 9 s가 빠졌다 (03:16은 0)."""
+        a = self.audio
+        t0 = getattr(a, "t_first_input_ns", None)
+        rate = float(getattr(a, "input_rate", 0) or 0)
+        if not t0 or not rate:
+            return {}
+        wall = (time.perf_counter_ns() - int(t0)) / 1e9
+        got = float(getattr(a, "_next_index", 0)) / rate
+        return {"mic_gaps": int(getattr(a, "gaps", 0)), "mic_wall_s": round(wall, 1), "mic_audio_s": round(got, 1),
+                "mic_lost_s": round(max(0.0, wall - got - 0.1), 2)}
+
+    def _save_audio(self, utt: Any, text: str, reason: str | None, result: Any, detail: dict[str, Any]) -> None:
+        """인식에 넣은 소리(모노 16 kHz, 앞뒤 여유 포함)와 결과를 logs/<실행>/audio/에 남긴다."""
+        try:
+            assert self.save_dir is not None
+            self.save_dir.mkdir(parents=True, exist_ok=True)
+            self._saved += 1
+            name = f"{self._saved:04d}.wav"
+            audio = np.asarray(utt.audio)
+            if audio.dtype != np.int16:
+                audio = (np.clip(audio.astype(np.float32), -1.0, 1.0) * 32767.0).astype(np.int16)
+            with wave.open(str(self.save_dir / name), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(int(utt.sample_rate))
+                w.writeframes(audio.tobytes())
+            conf = None if result.avg_logprob is None else round(float(math.exp(min(0.0, result.avg_logprob))), 3)
+            row = {"file": name, "text": text, "reason": reason, "conf": conf, "context": self.context,
+                   "prompt": getattr(getattr(self.asr, "cfg", None), "initial_prompt", ""), **detail}
+            import json
+            with (self.save_dir / "index.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except Exception:  # noqa: BLE001 - 녹음 실패가 인식을 막지 않게
+            log.exception("utterance audio save failed")
 
     def _transcribe(self, utt: Any, lang: str, why: str) -> None:
         self._configure_asr(lang)
@@ -605,8 +688,12 @@ class KioskSpeech:
         reason = None
         if not text:
             reason = "empty"
-        elif _squash(text) in HALLUCINATIONS:
+        elif is_hallucination(text):
             reason = "hallucination"
+        elif repeat_loop(text):
+            reason = "repeat_loop"
+        elif garbled(text, utt.speech_duration_s):
+            reason = "garbled"
         elif nsp is not None and nsp > self.max_no_speech:
             reason = "no_speech"
         elif (prompt_echo(text, prompt := getattr(getattr(self.asr, "cfg", None), "initial_prompt", "") or "")
@@ -616,6 +703,8 @@ class KioskSpeech:
               and menu_names_only(text, self.prompts.get(lang, "")) >= 2):
             # 순서가 바뀐 메뉴 나열도 신뢰도가 낮으면 힌트를 채워 넣은 것 ("카페모카, 아메리카노" 0.43, 11/29)
             reason = "menu_list_low_conf"
+        if getattr(self, "save_dir", None) is not None:
+            self._save_audio(utt, text, reason, result, detail)
         if reason:
             # 이벤트로 낸다 (로그에도 남음): 끝점에서 시작한 '생각' 자세를 바로 거두게 (behavior.on_speech_ignored)
             self.bus.publish_threadsafe("speech.ignored", reason=reason, text=text, **detail)

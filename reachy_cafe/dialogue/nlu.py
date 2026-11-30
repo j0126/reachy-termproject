@@ -178,7 +178,7 @@ DINE_HERE = ["매장에서", "먹고갈", "마시고갈", "여기서먹", "여�
 # 장바구니에서 이름으로 고치기 ("라떼는 아이스로 바꿔 주세요")
 CHANGE = ["바꿔", "바꾸", "변경", "로해", "으로해", "로요", "change", "make it", "switch"]  # "라떼는 아이스로요"
 # "X 말고 Y"·"X 대신 Y": X는 버리고 Y를 받는다. 메뉴 이름 바로 뒤(조사 허용)에 와야 한다
-_NEG_AFTER_KO = re.compile(r"^(?:은|는|이|가|을|를|으로|로|요)?(?:말고|아니고|아니라|대신|싫)")
+_NEG_AFTER_KO = re.compile(r"^(?:은|는|이|가|을|를|으로|로|요)?(?:말고|아니고|아니라|대신|싫|외에|외엔|외의|제외)")
 _NEG_BEFORE_EN = re.compile(r"(?:\bnot|\binstead of|\brather than|\bdon't want|\bdo not want)\s+(?:the\s+|a\s+|an\s+)?$")
 # 요청사항·포장만 말했을 때 남는 군말 ("얼음 적게 해 주세요" → "해 주세요")
 _FILLER_KO = re.compile(r"(?:으로요|로요|으로|로|이요|이에요|예요|에요|요|해요|해|주세요|줘|좀|부탁|드려|할게|할께|게|해주|"
@@ -208,14 +208,22 @@ REGULAR = ["레귤러", "레귤라", "레귤로", "레굴러", "레규러", "래
            "regular", "small", "medium", "tall", "normal size"]
 
 NO_CAFFEINE = ["커피말고", "커피아닌", "커피가아닌", "커피없는", "커피가없는", "커피안들어", "커피빼고", "커피는빼", "논커피",
+               "커피싫", "커피는싫", "커피는안", "커피안마", "커피못마", "don't like coffee", "no coffee please",
                "카페인없", "카페인이없", "디카페인", "카페인빼", "without coffee", "no coffee", "not coffee",
                "non-coffee", "non coffee", "no caffeine", "without caffeine", "caffeine-free", "caffeine free",
                "decaf"]
 LESS_SWEET = ["덜단", "덜달", "안단", "안달", "달지않", "단거말고", "단거빼고", "단거싫", "단게싫", "단건싫",
+              "단걸싫", "단걸말고", "단맛없", "단맛이없", "단맛덜", "단맛이덜", "단맛싫", "단맛은싫",
               "not sweet", "less sweet", "not too sweet", "not very sweet", "not so sweet", "not that sweet",
               "don't like sweet", "do not like sweet", "nothing sweet", "unsweetened", "no sugar", "sugar free",
               "sugar-free"]
-WANT_SWEET = ["달달", "달콤", "단거", "sweet"]
+WANT_SWEET = ["달달", "달콤", "단거", "달아야", "달게", "단맛", "달았으면", "sweet"]
+# 거절하면서 더 단 것을 원함 ("달달한 거 또 다른 거"): '너무 달아요'가 아니다 (영어 "sweet" 하나는 '너무 달다'일 수도 있어 뺌)
+WANT_SWEETER = ["달달", "달콤", "달아야", "달게", "달았으면", "sweeter", "something sweet", "more sweet"]
+WANT_COFFEE = ["커피", "coffee"]
+ALT_ASK = ["없어", "없나", "없을까", "없어요", "없나요", "다른건", "다른거는", "또뭐", "anything else", "something else",
+           "any other", "anything sweeter"]           # "커피이고 달아야 되고…": 커피 종류를 원함 (커피 말고·싫어는 NO_CAFFEINE이 먼저)
+CREAMY = ["휘핑", "크림", "whipped", "cream"]   # "위에 휘핑크림 올라가는 걸로" (11/30 21:46)
 REFRESHING = ["상큼", "청량", "과일", "새콤", "refreshing", "fruity", "light"]
 MILKY = ["부드러", "우유", "고소", "milky", "creamy", "smooth"]
 PREF_ICE = ["시원", "차가운", "아이스", "iced", "cold"]
@@ -575,10 +583,15 @@ class NLU:
         tags: list[str] = []
         if _has(norm, comp, NO_CAFFEINE):
             prefs["caffeine"] = False
+        elif _has(norm, comp, WANT_COFFEE):
+            tags.append("coffee")
         if _has(norm, comp, LESS_SWEET):
             prefs["sweet_max"] = 1
-        elif _has(norm, comp, WANT_SWEET) and not _has(norm, comp, REJECT):
+        elif _has(norm, comp, WANT_SWEET) and not _has(norm, comp, REJECT_SWEET + ["별로", "싫", "don't like", "hate"]):
+            # 예전에는 거절 말이 하나라도 있으면 빼서 "커피인데 달달한 거 또 다른 거"의 '달달'을 잃었다 (11/30 21:46)
             tags.append("sweet")
+        if _has(norm, comp, CREAMY):
+            tags.append("creamy")
         if _has(norm, comp, REFRESHING):
             tags.append("refreshing")
         if _has(norm, comp, MILKY):
@@ -620,7 +633,22 @@ class NLU:
         return None
 
     @staticmethod
+    def asks_alternative(text: str) -> bool:
+        """다른 메뉴를 묻는 말인가 ("더 단 거 없어?", "다른 건요?", "anything else?")."""
+        norm = normalize(text)
+        return _has(norm, compact(norm), ALT_ASK)
+
+    def prefs(self, text: str) -> dict[str, Any]:
+        """문장 속 취향 (LLM이 추천 요청으로만 돌려준 말에 규칙이 찾은 취향을 붙일 때)."""
+        norm = normalize(text)
+        return self._prefs(norm, compact(norm))
+
+    @staticmethod
     def _reject_reason(norm: str, comp: str) -> str | None:
+        if _has(norm, comp, REJECT_SWEET) or _has(norm, comp, LESS_SWEET):
+            return "sweet"
+        if _has(norm, comp, WANT_SWEETER):
+            return None  # 더 단 것을 원함: 이유가 아니라 취향(prefs의 sweet)으로 반영한다
         if _has(norm, comp, ["달", "sweet"]):
             return "sweet"
         if _has(norm, comp, ["써", "쓴", "bitter"]):
@@ -755,6 +783,10 @@ class NLU:
         # 6) 옵션을 묻는 중이면 온도·사이즈가 우선
         if option_context and (temp or size):
             return make("set_option", temp=temp, size=size, qty=qty)  # "아이스 두 잔": 옵션과 수량을 같이
+        # 7-0a) "이거 두 개 주세요": 가리킨 메뉴를 잔 수와 함께 (11/30 22:03: 규칙이 못 알아들어 LLM으로 2 s)
+        if (context in POINTED_CONTEXTS and item_id is None and qty and not negated and not (temp or size)
+                and _has(norm, comp, POINT_AT)):
+            return make("confirm", qty=qty)
         # 7-0) 가리킨 메뉴를 옵션과 함께 받기 (POINT_AT 위 설명). 사이즈는 고른 메뉴에만 붙으니 사이즈가 있으면 받기,
         # 온도만 있으면 "이걸로"처럼 가리키거나 "따뜻하게 줘"(부사)일 때만. "따뜻한 거"·"something hot"은 취향 그대로
         if context in POINTED_CONTEXTS and item_id is None and (temp or size) and not negated and (
