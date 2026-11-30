@@ -51,7 +51,7 @@ scp -r pi_agent <사용자>@<Pi IP>:~/reachy-cafe/
 
 ```bash
 bash ~/reachy-cafe/pi_agent/install_pi.sh
-nano ~/reachy-cafe/pi_agent/kiosk.env      # BRAIN_HOST를 두뇌 PC IP로 (예: 192.168.0.10)
+nano ~/reachy-cafe/pi_agent/kiosk.env      # BRAIN_HOST를 두뇌 PC IP로. 유선·무선 IP가 다르면 쉼표로 (예: 192.168.0.17,192.168.0.16)
 sudo reboot
 ```
 
@@ -90,6 +90,7 @@ python3 card_agent.py --keyboard --host <BRAIN_HOST>   # i + Enter = 넣기, o +
 | 화면 아래쪽이 잘림 | 화면은 720×1280 기준으로 맞췄다. 노트북에서 볼 때는 창을 9:16 비율로 맞춰서 확인 |
 | 화면이 하얗게 멈춤 (11/27 설치 직후 첫 부팅에서 겪음) | Chromium이 첫 페이지를 못 연 상태. `start_kiosk.sh`가 60–120초 안에 다시 띄운다. 계속되면 `cat /run/user/$(id -u)/reachy-kiosk.log`와 `tail ~/.xsession-errors`를 보고, 두뇌 PC `/healthz`의 `pi_kiosk`가 1이 되는지 확인 |
 | 화면에 "연결 중…"만 보임 | `kiosk.env`의 BRAIN_HOST, 두뇌 PC가 켜져 있는지, 두뇌 PC 방화벽에서 TCP 8000 허용 |
+| 노트북을 유선↔무선으로 바꾸니 Pi가 두뇌 PC를 못 찾음 (12/1) | 두뇌 PC IP가 바뀐 것. 두뇌 PC에서 `ipconfig`로 192.168.0.x 주소를 보고 `kiosk.env`의 BRAIN_HOST에 쉼표로 추가 (예: `192.168.0.17,192.168.0.16`). 목록에 없어도 `start_kiosk.sh`가 같은 대역을 훑어 10초 안팎에 찾고 `brain_host.last`에 기억한다 (`cat /run/user/$(id -u)/reachy-kiosk.log`에 "두뇌 PC 찾음"). 카드 에이전트도 이 파일을 읽어 몇 초 안에 붙는다 |
 | 한글이 네모로 보임 | `sudo apt install fonts-noto-cjk` 후 재부팅 |
 | 메뉴 그림(이모지)이 안 보임 | `sudo apt install fonts-noto-color-emoji` |
 | 번개 모양 저전압 경고, 화면 깜빡임 | 정품 15.3 W 전원 사용 |
@@ -101,6 +102,6 @@ python3 card_agent.py --keyboard --host <BRAIN_HOST>   # i + Enter = 넣기, o +
 ## 8. 발표 직전 핫스팟으로 바꿀 때
 
 1. Pi와 로봇이 그 핫스팟에 미리 연결돼 있는지 확인한다 (Wi-Fi 설정은 IP와 별개).
-2. 핫스팟에서 받은 두뇌 PC IP로 `kiosk.env`의 `BRAIN_HOST`를 고친다.
+2. 핫스팟에서 받은 두뇌 PC IP로 `kiosk.env`의 `BRAIN_HOST`를 고친다 (기존 IP 뒤에 쉼표로 추가해도 됨. 고치지 않아도 같은 대역이면 훑어서 찾음).
 3. `sudo systemctl restart reachy-card-agent` 후 재부팅한다 (키오스크 화면도 새 주소로 다시 열림).
 4. 두뇌 PC 쪽은 `config/default.toml`의 `[robot] host`(또는 `REACHY_HOST`)만 로봇의 새 IP로 바꾼다.
