@@ -27,7 +27,7 @@ from .perception.sim import SimPerception
 
 UI_DIR = ROOT / "kiosk_ui"
 TICK_S = 0.1
-FEATURE_KEYS = ("motion", "gaze", "status_strip", "slot_led")          # 조건 A/B로 함께 켜고 끄는 것
+FEATURE_KEYS = ("motion", "gaze", "status_strip")          # 조건 A/B로 함께 켜고 끄는 것
 IMPROVEMENT_KEYS = ("invite", "attention", "backchannel", "context_talk", "auto_staff")  # 보완 기능 (유지/제외 결정 전)
 
 

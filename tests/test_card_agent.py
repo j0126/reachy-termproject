@@ -34,15 +34,12 @@ class ChargingIO:
     charge_s = 0.15
     settle_s = 0.0
 
-    def __init__(self, card_pin, led_pin, loop, queue):
+    def __init__(self, card_pin, loop, queue):
         self.loop, self.t0 = loop, loop.time()
         loop.call_later(self.charge_s, queue.put_nowait, "out")
 
     def card_state(self) -> str:
         return "in" if self.loop.time() - self.t0 < self.charge_s else "out"
-
-    def set_led(self, mode: str) -> None:
-        pass
 
 
 def messages_after_boot(settle_s: float, listen_s: float = 0.5) -> list[dict]:
@@ -63,7 +60,7 @@ def messages_after_boot(settle_s: float, listen_s: float = 0.5) -> list[dict]:
 
         server = await websockets.serve(brain, "127.0.0.1", 0)
         port = server.sockets[0].getsockname()[1]
-        args = argparse.Namespace(host="127.0.0.1", port=port, card_gpio=17, led_gpio=27, keyboard=False)
+        args = argparse.Namespace(host="127.0.0.1", port=port, card_gpio=17, keyboard=False)
         task = asyncio.create_task(agent.run(args))
         try:
             await asyncio.wait_for(hello.wait(), settle_s + 5.0)
@@ -119,7 +116,7 @@ def test_agent_reconnects_quickly_after_the_brain_closes_normally():
 
         server = await websockets.serve(brain, "127.0.0.1", 0)
         port = server.sockets[0].getsockname()[1]
-        args = argparse.Namespace(host="127.0.0.1", port=port, card_gpio=17, led_gpio=27, keyboard=False)
+        args = argparse.Namespace(host="127.0.0.1", port=port, card_gpio=17, keyboard=False)
         task = asyncio.create_task(agent.run(args))
         try:
             await asyncio.wait_for(second.wait(), 5.0)  # 예전: 카드 이벤트가 없으면 영영 다시 붙지 않음
@@ -197,7 +194,7 @@ def run_agent_until_hello(agent, host: str, last_file: Path) -> list[dict]:
 
         server = await websockets.serve(brain, "127.0.0.1", 0)
         port = server.sockets[0].getsockname()[1]
-        args = argparse.Namespace(host=host, port=port, card_gpio=17, led_gpio=27, keyboard=False, last_file=last_file)
+        args = argparse.Namespace(host=host, port=port, card_gpio=17, keyboard=False, last_file=last_file)
         task = asyncio.create_task(agent.run(args))
         try:
             await asyncio.wait_for(hello.wait(), 8.0)

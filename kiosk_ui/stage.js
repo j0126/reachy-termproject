@@ -50,7 +50,7 @@
     $("overlay").style.display = $("overlay").textContent ? "" : "none";
     $("lang").textContent = s.lang === "en" ? "English" : "한국어";
     const f = s.features || {};
-    const condB = f.motion && f.gaze && f.status_strip;  // 슬롯 LED는 달지 않았다 (조건 표시에서도 뺌)
+    const condB = f.motion && f.gaze && f.status_strip;
     $("condition").textContent = condB ? "조건 B · Reachy Café" : "조건 A · Voice + Screen";
     const tr = s.trial || {};
     $("trial").textContent = tr.participant ? `${tr.participant} · ${tr.task}` : "";

@@ -36,7 +36,7 @@ COLUMNS = ["file", "session", "participant", "condition", "trial_condition", "co
            "median_reply_s", "staff_calls", "staff_reasons", "total_won", "items",
            "llm", "order", "goal_source", "goal_match", "card_match", "e2_result", "e2_path", "turns_to_pay",
            "extra_turns", "e2_note"]  # E2: 과제 카드와 비교 (--goals, docs/e2_task_cards.md)
-FEATURE_KEYS = ("motion", "gaze", "status_strip", "slot_led")  # 조건 A는 넷 다 끔, B는 다 켬 (app.py와 같음)
+FEATURE_KEYS = ("motion", "gaze", "status_strip")  # 조건 A는 셋 다 끔, B는 다 켬 (app.py와 같음, 예전 로그의 slot_led는 무시)
 # 오퍼레이터가 손님·센서 대신 한 입력 (설정 동작인 reset·trial·condition·feature·stock·context는 제외)
 ASSIST_ACTIONS = {"say", "speech_start", "card", "touch", "faces", "force_state", "lang"}
 REPLY_WINDOW_S = 10.0     # 이 안에 로봇이 말하지 않으면 그 발화는 대답 없음으로 본다

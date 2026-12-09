@@ -1,7 +1,7 @@
 """FastAPI 앱: 정적 UI 파일과 WebSocket 3개.
 
 - /ws/ui        Pi 4 키오스크 화면 (view·status 수신, touch 송신)
-- /ws/device    Pi 4 카드 슬롯 에이전트 (card 송신, led 수신)
+- /ws/device    Pi 4 카드 슬롯 에이전트 (card 송신)
 - /ws/operator  오퍼레이터 패널 겸 시뮬레이터 (operator 송신, snapshot·log 수신)
 """
 

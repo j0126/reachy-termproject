@@ -15,7 +15,6 @@ class Hub:
         self.view: dict[str, Any] = {}
         self.status: dict[str, Any] = {}
         self.snapshot: dict[str, Any] = {}
-        self.led = "off"
         self.log_tail: deque[dict[str, Any]] = deque(maxlen=200)
         # Pi 키오스크 페이지(/ws/ui?device=pi)의 연결. /healthz의 pi_kiosk로 알려 start_kiosk.sh가 흰 화면을 알아챈다
         self.pi_kiosks: set[Any] = set()
@@ -60,10 +59,6 @@ class Hub:
         self.send("ui", message)
         self.send("operator", message)
 
-    def set_led(self, mode: str) -> None:
-        self.led = mode
-        self.send("device", {"type": "led", "mode": mode})
-
     def set_snapshot(self, snapshot: dict[str, Any]) -> None:
         self.snapshot = snapshot
         self.send("operator", {"type": "snapshot", **snapshot})
@@ -77,6 +72,6 @@ class Hub:
         if channel == "ui":
             return [{"type": "view", **self.view}, {"type": "status", **self.status}]
         if channel == "device":
-            return [{"type": "led", "mode": self.led}]
+            return []  # 카드 슬롯 에이전트는 카드 이벤트를 보내기만 한다
         return [{"type": "view", **self.view}, {"type": "status", **self.status},
                 {"type": "snapshot", **self.snapshot}, {"type": "log_tail", "records": list(self.log_tail)}]

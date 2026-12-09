@@ -16,7 +16,7 @@ def test_s1_full_order(h: Harness) -> None:
     h.say("네")
     assert h.state == "PAY_WAIT_CARD"
     pay = h.out.last_say()
-    assert pay.led == "blink" and pay.glance == "slot"
+    assert pay.glance == "slot"
     h.card("in")
     assert h.state == "PAY_PROCESSING"
     h.advance(2.1)
