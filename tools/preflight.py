@@ -54,7 +54,7 @@ FIREWALL_HINT = {
 GST_HINT = {
     "windows": "reachy-mini 다시 설치 (gstreamer-bundle이 GStreamer를 함께 설치함)",
     "mac": "reachy-mini 다시 설치 (gstreamer-bundle이 GStreamer를 함께 설치함)",
-    "linux": "GStreamer 1.22+ apt 패키지 + Rust webrtc 플러그인 빌드, GST_PLUGIN_PATH 설정 (docs/desktop_check.md 'Linux 추가 준비')",
+    "linux": "GStreamer 1.22+ apt 패키지 + Rust webrtc 플러그인 빌드, GST_PLUGIN_PATH 설정 (README.md 'Linux 추가 준비')",
 }
 WEBRTC_ELEMENTS = ("webrtcsrc", "webrtcbin", "nicesrc", "opusenc", "rtpopuspay", "appsink", "appsrc", "audioconvert",
                    "audioresample", "videoconvert")

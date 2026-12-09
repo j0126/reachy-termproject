@@ -1,4 +1,4 @@
-"""카메라 → 얼굴 (IMPLEMENTATION_PLAN.md 5.2절). HW2의 MediaPipe FaceLandmarker(VIDEO 모드, 변환 행렬로 yaw)를
+"""카메라 → 얼굴. HW2의 MediaPipe FaceLandmarker(VIDEO 모드, 변환 행렬로 yaw)를
 여러 명으로 넓히고 pitch·크기·추적 id를 더했다.
 
 - 프레임: 공유 ReachyMini의 media.get_frame() (BGR). 카메라는 30 fps, 처리는 [vision] fps (기본 15)

@@ -1,4 +1,4 @@
-"""음성 입출력 (IMPLEMENTATION_PLAN.md 5.4·5.5절): HW3 A1 파이프라인에서 LLM을 빼고 키오스크에 맞게 줄였다.
+"""음성 입출력: HW3 A1 파이프라인에서 LLM을 빼고 키오스크에 맞게 줄였다.
 
 입력: 로봇 마이크(XVF3800, 16 kHz) → HW3 AudioManager → Silero VAD(VadWorker) → faster-whisper(WhisperASR)
       → 버스 이벤트 speech.start / speech.utterance (규칙 기반 NLU는 FSM이 처리)

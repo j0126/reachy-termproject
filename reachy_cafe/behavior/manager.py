@@ -1,6 +1,6 @@
 """BehaviorManager: Act를 채널별 출력으로 바꾸고 타이밍을 맞춘다.
 
-타이밍 규칙 (IMPLEMENTATION_PLAN.md 5.7):
+타이밍 규칙:
 - 감정 모션이 있으면 YAML 키프레임 라벨(예: Aha!의 present)이 시작될 때 화면과 음성을 띄운다 (Paper 1의 forethought).
   인사(greeting)는 고개를 숙이기 시작하는 bow 라벨에서 인사말을 시작한다. screen_first인 액트(터치 직후 인사)는
   화면을 바로 바꾸고 음성만 라벨을 기다린다.

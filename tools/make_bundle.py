@@ -59,7 +59,7 @@ README = {
      cd C:\\ReachyCafe\\termproject
      .\\start_windows.bat setup
      .\\start_windows.bat preflight
-3) 점검 순서와 할 일: termproject\\docs\\desktop_check.md
+3) 점검 순서와 할 일: termproject\\README.md
 """,
     "mac": """Reachy Café 데스크톱 묶음 - macOS ({date})
 
@@ -70,7 +70,7 @@ README = {
      xattr -dr com.apple.quarantine ~/ReachyCafe
      chmod +x ~/ReachyCafe/termproject/start_mac.command
 3) 처음 로봇에 연결할 때 macOS가 '로컬 네트워크' 접근을 물으면 허용하세요.
-4) 점검 순서와 할 일: termproject/docs/desktop_check.md
+4) 점검 순서와 할 일: termproject/README.md
 """,
     "linux": """Reachy Café 데스크톱 묶음 - Linux ({date})
 
@@ -83,7 +83,7 @@ README = {
 3) 설치와 점검:
      ./start_linux.sh setup
      ./start_linux.sh preflight
-4) 점검 순서와 할 일: termproject/docs/desktop_check.md
+4) 점검 순서와 할 일: termproject/README.md
 """,
 }
 

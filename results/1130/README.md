@@ -11,5 +11,5 @@ FSM 상태와 로봇이 한 말만 남기고 손님 말은 뺐습니다.
 | `motion_audit_20261130_031610.md` | 03:16, 4분 23초, 한국어, 세션 2개 | 카메라 배율 수정 뒤 처음: 가만히 있을 때 흔들림 0번, 겹침·힐끗보기·생각 자세 통과. 좋아요만 2–5°로 작음 |
 | (`results/1129/motion_audit_20261129_214951.md`) | 11/29 21:49 | 비교용 |
 
-만든 도구: `tools/motion_audit.py` (항목과 기준은 [docs/motion_review.md](../../docs/motion_review.md) 2절).
+만든 도구: `tools/motion_audit.py` (항목과 기준은 [motion_review.md](https://github.com/j0126/reachy-termproject/blob/archive/dev-2026-12-09/docs/motion_review.md) 2절 (보관 태그)).
 네 시연의 비교표와 읽는 법은 같은 문서 6절에 있습니다.

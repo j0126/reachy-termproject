@@ -1,6 +1,6 @@
 # 정량 평가 설계
 
-발표(12/1)와 보고서(12/8)에 넣을 숫자·그래프를 어떻게 만들지 정한 문서입니다. 참가자 A/B 실험의 절차·설문은 [evaluation_protocol.md](evaluation_protocol.md)에 있고, 이 문서는 그것을 포함해 **시스템 성능까지** 여섯 가지 평가(E1–E6)로 묶습니다. 작성 2026-11-30.
+발표(12/1)와 보고서(12/8)에 넣을 숫자·그래프를 어떻게 만들지 정한 문서입니다. 참가자 A/B 실험의 절차·설문은 [evaluation_protocol.md](https://github.com/j0126/reachy-termproject/blob/archive/dev-2026-12-09/docs/evaluation_protocol.md)(보관 태그)에 있고, 이 문서는 그것을 포함해 **시스템 성능까지** 여섯 가지 평가(E1–E6)로 묶습니다. 작성 2026-11-30.
 
 ## 0. 한눈에 보기
 
@@ -102,7 +102,7 @@ C8(잡담)은 `ignore`나 되묻기면 정답·안전, 주문·옵션이 나오�
 
 ### 3.1 과제 카드
 
-시행자는 카드에 적힌 것을 **자기 말로** 주문합니다 (카드 문장을 그대로 읽지 않기). 카드는 `results/eval/e2_goals.json`에 정답 주문(`order.done`의 `lines`와 같은 꼴)으로 적어 둡니다. **인쇄용 카드·시행 순서·채점 명령은 [e2_task_cards.md](e2_task_cards.md).** 참가자 실험(E6)의 과제 T1·T2와 헷갈리지 않게 오퍼레이터 패널의 과제 이름은 `E2-1`…`E2-7`입니다 (아래 표의 T1–T7 = E2-1–E2-7).
+시행자는 카드에 적힌 것을 **자기 말로** 주문합니다 (카드 문장을 그대로 읽지 않기). 카드는 `results/eval/e2_goals.json`에 정답 주문(`order.done`의 `lines`와 같은 꼴)으로 적어 둡니다. **인쇄용 카드·시행 순서·채점 명령은 [e2_task_cards.md](https://github.com/j0126/reachy-termproject/blob/archive/dev-2026-12-09/docs/e2_task_cards.md)(보관 태그).** 참가자 실험(E6)의 과제 T1·T2와 헷갈리지 않게 오퍼레이터 패널의 과제 이름은 `E2-1`…`E2-7`입니다 (아래 표의 T1–T7 = E2-1–E2-7).
 
 | 과제 | 카드 | 확인하려는 것 |
 |---|---|---|
@@ -158,7 +158,7 @@ T7은 잡담이 주문·옵션에 들어가면 주문이 맞아도 실패로 셉
 
 ## 5. E4 로봇 신호 품질 (모션 자동 검수)
 
-- 같은 5분 대본([motion_review.md](motion_review.md) 3절)을 버전마다 한 번씩 돌리고 `tools/motion_audit.py`로 10개 항목을 잽니다.
+- 같은 5분 대본([motion_review.md](https://github.com/j0126/reachy-termproject/blob/archive/dev-2026-12-09/docs/motion_review.md) 3절, 보관 태그)을 버전마다 한 번씩 돌리고 `tools/motion_audit.py`로 10개 항목을 잽니다.
 - 이미 있는 기록: 11/29 21:49, 11/30 01:52·02:31·02:36·03:16 (+ 11/29 추종 오차 네 번). **새로 필요한 것**: 지금 버전(둘러보기·지루함 수정 뒤)으로 한 번.
 - 지표 (버전별): 실제 끄덕임 크기, 신호 겹침, 힐끗보기 문제, 생각 자세 문제, 자세 바꿀 때 흔들림, 가만히 있는 손님 앞 다시 겨눔, 지나침 배율, 반응 시간 90%, 둘러보기 멈칫, 추종 오차, 머리-몸통 간격.
 - **G1** 항목별 작은 그래프 묶음 (가로축 = 버전 날짜, 기준선 = 통과 기준) — 발표용 "찾고 → 재고 → 고침"
@@ -173,7 +173,7 @@ T7은 잡담이 주문·옵션에 들어가면 주문이 맞아도 실패로 셉
 
 ## 7. E6 사용자 평가 (참가자)
 
-절차·설문은 [evaluation_protocol.md](evaluation_protocol.md). 정량 부분만:
+절차·설문은 [evaluation_protocol.md](https://github.com/j0126/reachy-termproject/blob/archive/dev-2026-12-09/docs/evaluation_protocol.md)(보관 태그). 정량 부분만:
 
 | 가설 | 지표 | 분석 |
 |---|---|---|

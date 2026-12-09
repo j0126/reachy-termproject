@@ -9,7 +9,7 @@
 (머리-몸통 간격·추종 오차는 tools/motion_replay.py).
 
 항목과 기준은 아래 CHECKS·상수에 있다. 기준은 11/29–11/30 실제 로봇 기록에서 문제가 된 값과 고친 뒤의 목표로 정했다
-(docs/motion_review.md). 결과: 화면 표 + <세션 폴더>/motion_audit.json (+ --md 파일)
+결과: 화면 표 + <세션 폴더>/motion_audit.json (+ --md 파일)
 """
 
 from __future__ import annotations
