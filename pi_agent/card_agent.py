@@ -2,12 +2,11 @@
 """Reachy Café 카드 슬롯 에이전트 (Raspberry Pi 4에서 실행).
 
 - 마이크로스위치(GPIO17 ↔ GND, 내부 풀업, 채터링 방지 2.2 µF 병렬)로 카드 in/out을 감지해 두뇌 PC(/ws/device)로 보낸다.
-- 두뇌가 보내는 LED 명령(on/off/blink)을 슬롯 LED(GPIO27)에 반영한다.
 - 연결이 끊기면 자동으로 다시 붙는다 (두뇌 PC를 나중에 켜도 됨).
 - GPIO가 없는 PC에서는 --keyboard로 테스트: i + Enter = 카드 넣기, o + Enter = 카드 빼기.
 
 설정은 pi_agent/kiosk.env(환경 변수)나 명령행 인자로 준다:
-    BRAIN_HOST=192.168.0.10  BRAIN_PORT=8000  CARD_GPIO=17  LED_GPIO=27
+    BRAIN_HOST=192.168.0.10  BRAIN_PORT=8000  CARD_GPIO=17
 
 두뇌 PC(노트북)는 유선·무선 IP가 다르다. BRAIN_HOST에 쉼표로 여러 개를 적으면 동시에 붙어 보고 먼저 붙은 쪽을 쓴다.
 마지막으로 붙은 IP는 brain_host.last에 남기고 다음에도 같이 시도한다. 목록에 없는 IP로 바뀌면 start_kiosk.sh가
@@ -106,24 +105,15 @@ class GpioIO:
     # 커패시터를 키우면 이 값도 늘린다 (대략 5 × 50 kΩ × C).
     settle_s = 1.0
 
-    def __init__(self, card_pin: int, led_pin: int, loop: asyncio.AbstractEventLoop, queue: asyncio.Queue[str]):
-        from gpiozero import LED, Button
+    def __init__(self, card_pin: int, loop: asyncio.AbstractEventLoop, queue: asyncio.Queue[str]):
+        from gpiozero import Button
 
         self.card = Button(card_pin, pull_up=True, bounce_time=0.05)
-        self.led = LED(led_pin)
         self.card.when_pressed = lambda: loop.call_soon_threadsafe(queue.put_nowait, "in")
         self.card.when_released = lambda: loop.call_soon_threadsafe(queue.put_nowait, "out")
 
     def card_state(self) -> str:
         return "in" if self.card.is_pressed else "out"
-
-    def set_led(self, mode: str) -> None:
-        if mode == "on":
-            self.led.on()
-        elif mode == "blink":
-            self.led.blink(on_time=0.3, off_time=0.3)
-        else:
-            self.led.off()
 
 
 class KeyboardIO:
@@ -150,9 +140,6 @@ class KeyboardIO:
     def card_state(self) -> str:
         return self.state
 
-    def set_led(self, mode: str) -> None:
-        print(f"[LED] {mode}")
-
 
 def parse_args() -> argparse.Namespace:
     env = os.environ
@@ -163,7 +150,6 @@ def parse_args() -> argparse.Namespace:
                         help="마지막으로 붙은 두뇌 IP를 기억하는 파일 (start_kiosk.sh와 같이 씀)")
     parser.add_argument("--port", type=int, default=int(env.get("BRAIN_PORT", "8000")))
     parser.add_argument("--card-gpio", type=int, default=int(env.get("CARD_GPIO", "17")))
-    parser.add_argument("--led-gpio", type=int, default=int(env.get("LED_GPIO", "27")))
     parser.add_argument("--keyboard", action="store_true", help="GPIO 대신 키보드로 카드 입력 흉내")
     return parser.parse_args()
 
@@ -171,7 +157,7 @@ def parse_args() -> argparse.Namespace:
 async def run(args: argparse.Namespace) -> None:
     loop = asyncio.get_running_loop()
     queue: asyncio.Queue[str] = asyncio.Queue()
-    io = KeyboardIO(loop, queue) if args.keyboard else GpioIO(args.card_gpio, args.led_gpio, loop, queue)
+    io = KeyboardIO(loop, queue) if args.keyboard else GpioIO(args.card_gpio, loop, queue)
     await asyncio.sleep(io.settle_s)  # 입력이 자리 잡기 전에는 상태를 읽지 않는다 (GpioIO.settle_s 설명)
     hosts = parse_hosts(args.host)
     last_file: Path | None = getattr(args, "last_file", None)
@@ -191,7 +177,6 @@ async def run(args: argparse.Namespace) -> None:
         try:
             ws, host = await connect_first(targets, open_one)
         except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as exc:
-            io.set_led("off")
             print(f"두뇌 PC에 연결 안 됨 ({', '.join(targets)}: {type(exc).__name__}). {delay:.0f} s 뒤 다시…", flush=True)
             await asyncio.sleep(delay)
             delay = min(RETRY_MAX_S, delay * 1.5)
@@ -208,13 +193,9 @@ async def run(args: argparse.Namespace) -> None:
             print(f"두뇌 PC에 연결됨 ({host})", flush=True)
 
             async def receive() -> None:
-                async for raw in ws:
-                    try:
-                        message = json.loads(raw)
-                    except json.JSONDecodeError:
-                        continue
-                    if message.get("type") == "led":
-                        io.set_led(str(message.get("mode", "off")))
+                # 두뇌는 이 채널로 보내는 것이 없다: 읽기만 해서 연결이 닫힌 것을 바로 알아챈다
+                async for _raw in ws:
+                    pass
 
             async def transmit() -> None:
                 while True:
@@ -234,10 +215,8 @@ async def run(args: argparse.Namespace) -> None:
             for task in done:
                 if not task.cancelled() and task.exception() is not None:
                     raise task.exception()  # type: ignore[misc]
-            io.set_led("off")
             print("두뇌 PC가 연결을 닫았습니다. 다시 연결합니다…", flush=True)
         except websockets.ConnectionClosed:
-            io.set_led("off")
             print("연결이 끊겼습니다. 다시 연결합니다…", flush=True)
         finally:
             await ws.close()

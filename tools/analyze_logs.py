@@ -6,7 +6,7 @@
 
 오퍼레이터 패널의 "평가 기록"(참가자·과제)을 누른 뒤 진행한 세션은 그 값으로 묶인다.
 조건(A/B)은 기록 칸에 입력한 값이 아니라 실제로 켜져 있던 기능(condition·feature 이벤트)으로 정한다.
-입력값과 다르면 condition_mismatch에 표시한다. 지표는 IMPLEMENTATION_PLAN.md 8장 평가 계획과 맞춰 두었다.
+입력값과 다르면 condition_mismatch에 표시한다.
 
 - assisted: 세션 중 오퍼레이터가 대신 한 입력 수 (발화 주입·터치 대신 누르기·카드·얼굴 프리셋·상태 강제 이동,
   패널의 키오스크 미리보기 터치). 평가 프로토콜 8절대로 도움받은 시행을 따로 보기 위한 값.
@@ -35,8 +35,8 @@ COLUMNS = ["file", "session", "participant", "condition", "trial_condition", "co
            "card_retries", "wrong_step_cards", "sold_out_recovery_s", "repair_recovery_s", "median_asr_s",
            "median_reply_s", "staff_calls", "staff_reasons", "total_won", "items",
            "llm", "order", "goal_source", "goal_match", "card_match", "e2_result", "e2_path", "turns_to_pay",
-           "extra_turns", "e2_note"]  # E2: 과제 카드와 비교 (--goals, docs/e2_task_cards.md)
-FEATURE_KEYS = ("motion", "gaze", "status_strip", "slot_led")  # 조건 A는 넷 다 끔, B는 다 켬 (app.py와 같음)
+           "extra_turns", "e2_note"]  # E2: 과제 카드와 비교 (--goals results/eval/e2_goals.json)
+FEATURE_KEYS = ("motion", "gaze", "status_strip")  # 조건 A는 셋 다 끔, B는 다 켬 (app.py와 같음, 예전 로그의 slot_led는 무시)
 # 오퍼레이터가 손님·센서 대신 한 입력 (설정 동작인 reset·trial·condition·feature·stock·context는 제외)
 ASSIST_ACTIONS = {"say", "speech_start", "card", "touch", "faces", "force_state", "lang"}
 REPLY_WINDOW_S = 10.0     # 이 안에 로봇이 말하지 않으면 그 발화는 대답 없음으로 본다

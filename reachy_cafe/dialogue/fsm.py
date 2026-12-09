@@ -227,7 +227,7 @@ class InteractionManager:
             if elapsed >= self.t["card_wait_s"] and not self.flags.get("card_reminded"):
                 self.flags["card_reminded"] = True
                 self._act("pay_repeat", say="pay_repeat", screen="payment",
-                          data=self._pay_data("insert", fallback=True), led="blink", glance="slot")
+                          data=self._pay_data("insert", fallback=True), glance="slot")
         elif self.state == S.PAY_PROCESSING:
             out_t = self.flags.get("card_out_t")
             if self.card_in:
@@ -246,7 +246,7 @@ class InteractionManager:
         elif self.state == S.PAY_REMOVE_CARD:
             if elapsed >= self.t["card_remove_s"] and not self.flags.get("forgot"):
                 self.flags["forgot"] = True
-                self._act("forgot_card", say="forgot_card", glance="slot", led="blink")
+                self._act("forgot_card", say="forgot_card", glance="slot")
         elif self.state == S.DONE:
             if elapsed >= self.t["done_reset_s"]:
                 self._enter(S.IDLE, now)
@@ -337,7 +337,7 @@ class InteractionManager:
             self.device_lost = True
             if self.state == S.PAY_WAIT_CARD and self.overlay == Ov.NONE:
                 self._act("slot_down", say="pay_slot_down", screen="payment", data=self._pay_data("insert", fallback=True),
-                          led="off", plan="pay_insert")
+                          plan="pay_insert")
 
     def set_context(self, weather: str) -> bool:
         """오퍼레이터 패널: 오늘 날씨 (normal | cold | hot | rain). context_talk가 켜져 있으면 인사·추천에 반영."""
@@ -400,7 +400,7 @@ class InteractionManager:
         # (안 끊으면 대기 화면이 뜬 뒤에 추천 화면이 덮어쓰고 로봇이 아무도 없는데 계속 말한다).
         # 상태 띠의 들은 말·로봇 말과 직원 호출 알림도 지운다: 다음 손님에게 이전 손님의 말이 보이지 않게
         self._act("idle", screen="attract", data={}, clear_overlay=True, posture="neutral", gaze="wander",
-                  led="off", plan="waiting", interrupt=True, notice="none", reset_captions=True)
+                  plan="waiting", interrupt=True, notice="none", reset_captions=True)
         self.out.set_idle(True)
         if self.served and self.human in HERE | {AMBIGUOUS}:
             self._idle_presence(now)  # 주문번호를 받은 손님이 그대로 서 있으면 지루함 모션 대신 바라보기
@@ -491,13 +491,13 @@ class InteractionManager:
             return
         if retry:
             self._act("card_retry", motion="failure", screen="payment", data=self._pay_data("insert"),
-                      say="card_reinsert", led="blink", plan="pay_retry")
+                      say="card_reinsert", plan="pay_retry")
         elif self.device_lost:
             # 카드 슬롯 에이전트가 끊겼다: 20초 동안 카드를 넣으라고 하지 않고 바로 화면 결제를 안내한다
             self._act("pay_request", screen="payment", data=self._pay_data("insert", fallback=True),
                       say="pay_slot_down", plan="pay_insert", prepare=self._prepare_done())
         else:
-            self._act("pay_request", screen="payment", data=self._pay_data("insert"), led="blink",
+            self._act("pay_request", screen="payment", data=self._pay_data("insert"),
                       glance="slot", glance_hold_s=1.5, say="pay_request", plan="pay_insert",
                       prepare=self._prepare_done())
 
@@ -509,14 +509,14 @@ class InteractionManager:
     def _enter_pay_processing(self, now: float, fallback: bool = False, **kw: Any) -> None:
         self._s().fallback_pay = fallback
         self._act("processing", screen="payment", data=self._pay_data("processing"), say="processing",
-                  posture="thinking", led="on", plan="processing")
+                  posture="thinking", plan="processing")
 
     def _enter_pay_remove_card(self, now: float, **kw: Any) -> None:
         # 승인되는 순간 Success(띠링) + "결제가 완료됐어요!", 그다음 슬롯 쪽을 보며 "카드를 빼 주세요". 실제 카드 단말기처럼
         # 결제가 끝날 때 소리가 나야 자연스럽다 (11/29 21:11 시연: 예전에는 카드를 뺄 때 Success가 나왔다)
         self._s().cheered = True
         self._act("paid", motion="success", screen="payment", data=self._pay_data("remove"), say="paid",
-                  screen_first=True, led="blink", posture="neutral", plan="remove_card")
+                  screen_first=True, posture="neutral", plan="remove_card")
         self._act("remove_card", say="take_card", glance="slot", glance_hold_s=1.2, interrupt=False,
                   plan="remove_card")
 
@@ -535,7 +535,7 @@ class InteractionManager:
         session.cheered = True
         self._act("done", motion="success" if cheer else None, gesture=None if cheer else "approve", screen="done",
                   data={"number": number, "cart": session.cart.to_ui(self.menu), "dine": session.dine},
-                  say="done", slots={"number": number}, led="off", posture="neutral",
+                  say="done", slots={"number": number}, posture="neutral",
                   plan="done", plan_slots={"number": number})
 
     # ======================================================================

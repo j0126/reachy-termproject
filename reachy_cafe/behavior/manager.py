@@ -1,12 +1,12 @@
 """BehaviorManager: Act를 채널별 출력으로 바꾸고 타이밍을 맞춘다.
 
-타이밍 규칙 (IMPLEMENTATION_PLAN.md 5.7):
+타이밍 규칙:
 - 감정 모션이 있으면 YAML 키프레임 라벨(예: Aha!의 present)이 시작될 때 화면과 음성을 띄운다 (Paper 1의 forethought).
   인사(greeting)는 고개를 숙이기 시작하는 bow 라벨에서 인사말을 시작한다. screen_first인 액트(터치 직후 인사)는
   화면을 바로 바꾸고 음성만 라벨을 기다린다.
 - 글랜스가 있으면 시선이 0.3초 먼저 화면·슬롯으로 가고 그다음 말한다 ("저기 보세요"로 읽히게).
 - 새 음성·모션 액트는 이전 액트를 끊는다. 음성이 있는 비선점 액트는 현재 액트가 끝난 뒤 말한다.
-- 기능 플래그(motion·gaze·slot_led·status_strip)를 끄면 해당 채널만 빠진다 → with/without 비교.
+- 기능 플래그(motion·gaze·status_strip)를 끄면 해당 채널만 빠진다 → with/without 비교.
 """
 
 from __future__ import annotations
@@ -93,14 +93,13 @@ class BehaviorManager:
         self._idle_enabled = False
         self._plan: tuple[str, dict[str, Any]] | None = None  # 마지막 계획 (언어를 바꾸면 다시 씀)
         self._pending_screen: Act | None = None  # 모션 키프레임을 기다리는 중인 화면 (끊기면 바로 띄운다)
-        # FSM이 마지막으로 요청한 자세·시선·LED. 기능을 껐다 켜면 이 값으로 되돌린다
+        # FSM이 마지막으로 요청한 자세·시선. 기능을 껐다 켜면 이 값으로 되돌린다
         self._posture_target = "neutral"
         self._gaze_target = "wander"
-        self._led_target = "off"
         self.view: dict[str, Any] = {"screen": "attract", "data": {}, "overlay": None, "lang": self.lang,
                                      "step": -1, "features": dict(self.features), "notice": None}
         self.status_fields: dict[str, Any] = {"activity": "idle", "heard": "", "said": "", "plan": "",
-                                              "human": "ABSENT", "faces": 0, "score": 0.0, "led": "off",
+                                              "human": "ABSENT", "faces": 0, "score": 0.0,
                                               "robot": robot_label}
 
     # ---- FSM이 부르는 API -----------------------------------------------------
@@ -119,9 +118,6 @@ class BehaviorManager:
         if act.plan:
             self._plan = (act.plan, dict(act.plan_slots))
             self.status(plan=self.nlg.plan(act.plan, self.lang, **act.plan_slots))
-        if act.led:
-            self._led_target = act.led
-            self._set_led(act.led)
         if act.say:
             # 차례 주고받기: 손님 말이 끝나면 생각 → 로봇이 말하는 동안은 기본 자세(또는 그 말의 자세) → 질문을 마치면 듣기.
             # '듣기'는 차례를 넘기는 신호라 말을 다 한 뒤에(_run). 예전에는 '생각'을 거둘 때 직전 자세(갸웃·듣기)로
@@ -276,8 +272,6 @@ class BehaviorManager:
         elif key == "gaze":
             # 끄면 정면(기본 자세)에 멈춘다. 예전 "still"은 마지막으로 보던 곳을 향한 채 멈춰 조건 A와 맞지 않았다
             self.robot.gaze(self._gaze_target if value else "rest")
-        elif key == "slot_led":
-            self._set_led(self._led_target if value else "off")
         self.log.log("feature", key=key, value=bool(value))
         return True
 
@@ -458,12 +452,6 @@ class BehaviorManager:
             return
         lang = act.lang or self.lang
         prepare([(self.nlg.text(key, lang, **slots), lang) for key, slots in act.prepare])
-
-    def _set_led(self, mode: str) -> None:
-        if mode != "off" and not self.features["slot_led"]:
-            mode = "off"
-        self.status(led=mode)
-        self.hub.set_led(mode)
 
     def _gaze_off(self, seconds: float) -> None:
         self._gaze_off_until = max(self._gaze_off_until, time.monotonic() + seconds)

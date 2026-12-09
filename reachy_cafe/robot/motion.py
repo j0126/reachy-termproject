@@ -1,4 +1,4 @@
-"""모션 소유자 하나 (IMPLEMENTATION_PLAN.md 5.7절).
+"""모션 소유자 하나.
 
 `MotionPlayer`는 HW4 `MotionService`를 상속해 그대로 쓰고 세 가지만 더한다.
 1. 쉬는 동안의 시선 레이어: 손님 방향(월드 광선)·화면·슬롯·둘러보기를 50 Hz `set_target`으로 스트리밍.

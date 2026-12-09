@@ -19,16 +19,12 @@ class FakeHub:
     def __init__(self) -> None:
         self.views: list[dict[str, Any]] = []
         self.statuses: list[dict[str, Any]] = []
-        self.leds: list[str] = []
 
     def set_view(self, view: dict[str, Any]) -> None:
         self.views.append(view)
 
     def set_status(self, status: dict[str, Any]) -> None:
         self.statuses.append(status)
-
-    def set_led(self, mode: str) -> None:
-        self.leds.append(mode)
 
 
 def make(cfg: dict[str, Any], menu: Menu) -> tuple[BehaviorManager, MockRobot, FakeHub, list[dict[str, Any]]]:
@@ -86,16 +82,6 @@ def test_barge_in_cuts_speech_and_motion(cfg: dict[str, Any], menu: Menu) -> Non
         assert not robot.is_speaking()
         kinds = [r["kind"] for r in records]
         assert "bargein" in kinds and "robot.motion_cancel" in kinds
-    asyncio.run(run())
-
-
-def test_led_respects_flag(cfg: dict[str, Any], menu: Menu) -> None:
-    async def run() -> None:
-        behavior, _robot, hub, _records = make(cfg, menu)
-        behavior.perform(Act("pay", led="blink"))
-        behavior.set_feature("slot_led", False)
-        behavior.perform(Act("pay", led="blink"))
-        assert hub.leds == ["blink", "off", "off"]
     asyncio.run(run())
 
 
@@ -185,7 +171,7 @@ def test_idle_act_stops_speech_and_drops_the_pending_screen(cfg: dict[str, Any],
         behavior.perform(recommend_act())
         await asyncio.sleep(0.5 * SCALE)
         behavior.perform(Act("idle", screen="attract", data={}, clear_overlay=True, posture="neutral",
-                             gaze="wander", led="off", plan="waiting", interrupt=True))
+                             gaze="wander", plan="waiting", interrupt=True))
         await asyncio.sleep(0.01)
         assert not robot.is_speaking()
         await asyncio.sleep(6 * SCALE)
@@ -204,16 +190,6 @@ def test_condition_a_keeps_the_head_still_and_restores_on_return(cfg: dict[str, 
         behavior.set_feature("motion", True)                       # 조건 B로 돌아오면 마지막 요청으로
         behavior.set_feature("gaze", True)
         assert robot.posture_name == "tilt" and robot.gaze_target == "user"
-    asyncio.run(run())
-
-
-def test_slot_led_comes_back_when_the_flag_is_turned_on(cfg: dict[str, Any], menu: Menu) -> None:
-    async def run() -> None:
-        behavior, _robot, hub, _records = make(cfg, menu)
-        behavior.set_feature("slot_led", False)
-        behavior.perform(Act("pay", led="blink"))
-        behavior.set_feature("slot_led", True)
-        assert hub.leds[-1] == "blink"
     asyncio.run(run())
 
 

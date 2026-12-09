@@ -147,7 +147,7 @@ def test_cli_writes_csv(tmp_path: Path) -> None:
     assert "duration_s" in out.read_text(encoding="utf-8-sig").splitlines()[0]
 
 
-# ---- E2 과제 카드 채점 (docs/e2_task_cards.md) --------------------------------------------------------------
+# ---- E2 과제 카드 채점 (results/eval/e2_goals.json) --------------------------------------------------------------
 GOALS = Path(__file__).resolve().parent.parent / "results" / "eval" / "e2_goals.json"
 
 

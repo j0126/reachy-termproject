@@ -2,7 +2,7 @@
 
 연결 하나(RobotLink) 위에 모션(MotionPlayer, HW4)·음성(KioskSpeech, HW3)·카메라(FacePerception, HW2)를 올린다.
 세 부분은 따로 시작하고 따로 실패한다: 카메라가 안 되면 오퍼레이터의 얼굴 프리셋으로, 음성이 안 되면 화면과
-오퍼레이터 텍스트 입력으로, 모션이 안 되면 음성·화면만으로 계속한다 (실패 처리, IMPLEMENTATION_PLAN.md 6장).
+오퍼레이터 텍스트 입력으로, 모션이 안 되면 음성·화면만으로 계속한다 (모듈 고장 대비책).
 """
 
 from __future__ import annotations

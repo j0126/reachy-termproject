@@ -1,6 +1,6 @@
 """BehaviorManager가 로봇에 기대하는 인터페이스. MockRobot과 실제 로봇(2단계)이 같은 모양을 구현한다.
 
-2단계 실제 로봇 구현의 연결 지점 (IMPLEMENTATION_PLAN.md 2·5장):
+2단계 실제 로봇 구현의 연결 지점:
 - 연결 하나: ReachyMini(host, port=8000, connection_mode="network", media_backend="webrtc")를 공유
 - play_motion / stop_motion / set_idle_motion / gaze / glance / posture
     → HW4 MotionService를 포크한 MotionPlayer (SharedMiniBackend, PreparedMotion 캐시, 라벨 이벤트, 시선 레이어)

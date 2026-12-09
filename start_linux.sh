@@ -9,7 +9,7 @@
 #   mock       키오스크 실행 (로봇 없이)
 #   sim        MuJoCo 시뮬 점검 (로봇 없이)
 #   test       테스트
-# Linux는 GStreamer를 직접 설치해야 한다 (Windows·맥은 pip 패키지에 들어 있음): docs/desktop_check.md 'Linux 추가 준비',
+# Linux는 GStreamer를 직접 설치해야 한다 (Windows·맥은 pip 패키지에 들어 있음): README.md 'Linux 추가 준비',
 # 로봇 카메라·마이크(WebRTC)에는 Rust webrtc 플러그인이 필요하다: scripts/linux_gstreamer_webrtc.sh
 set -u
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
@@ -80,7 +80,7 @@ check_system() {
   local gv
   gv=$(pkg-config --modversion gstreamer-1.0 2>/dev/null || echo 0)
   if ! printf '%s\n%s\n' "1.22" "$gv" | sort -V -C; then
-    say "GStreamer $gv: 1.22 이상이 필요합니다 (Ubuntu 24.04 권장, 22.04는 docs/desktop_check.md의 PPA 안내)."
+    say "GStreamer $gv: 1.22 이상이 필요합니다 (Ubuntu 24.04 권장, 22.04는 README.md의 PPA 안내)."
     return 1
   fi
   return 0

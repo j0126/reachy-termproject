@@ -1,5 +1,5 @@
 {
-  "_about": "E2 과제 카드의 정답 주문 (docs/e2_task_cards.md). tools/analyze_logs.py --goals 가 order.done의 lines와 비교한다. item \"$alt\" = 로봇이 품절 대안으로 권한 메뉴 중 하나. temp·size가 null이면 상관없음. min_turns = 카드대로 말하면 결제 안내까지 필요한 손님 입력 수 (넘으면 '재시도 후 성공').",
+  "_about": "E2 과제 카드의 정답 주문 (카드: 보관 태그 archive/dev-2026-12-09의 docs/e2_task_cards.md). tools/analyze_logs.py --goals 가 order.done의 lines와 비교한다. item \"$alt\" = 로봇이 품절 대안으로 권한 메뉴 중 하나. temp·size가 null이면 상관없음. min_turns = 카드대로 말하면 결제 안내까지 필요한 손님 입력 수 (넘으면 '재시도 후 성공').",
   "E2-1": {"name": "한 잔", "card": "아이스 아메리카노 라지 1잔", "min_turns": 2,
            "lines": [{"item": "americano", "qty": 1, "temp": "ice", "size": "large"}]},
   "E2-2": {"name": "옵션 대화", "card": "카페라떼 1잔 (메뉴 이름만 말하고, 로봇이 묻는 대로 따뜻하게·레귤러)", "min_turns": 4,

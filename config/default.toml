@@ -166,7 +166,6 @@ greeting = "bow"          # 카페 모션 (termproject/motions/): 고개를 숙�
 motion = true
 gaze = true
 status_strip = true
-slot_led = true
 # 보완 기능: 테스트해 보고 유지할지 뺄지 정한다
 invite = true             # 멀리 있으면 눈 맞추고 안테나로 부르기, 다가오면 인사 (접근 의도)
 attention = true          # 고개 방향으로 로봇/화면/딴 곳 판단 → 망설임·도움 요청 판단에 사용

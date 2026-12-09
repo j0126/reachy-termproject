@@ -25,7 +25,6 @@ class Act:
     gaze: str | None = None                 # 계속 볼 대상: user | wander
     posture: str | None = None              # neutral | listening | thinking | perk_up | tilt
     gesture: str | None = None              # 짧은 절차형 동작: antenna_wiggle | nod (MotionPlayer가 set_target으로 생성)
-    led: str | None = None                  # on | off | blink (카드 슬롯 LED)
     plan: str | None = None                 # 상태 스트립에 보여줄 "로봇의 계획" (nlg.PLANS 키)
     plan_slots: dict[str, Any] = field(default_factory=dict)
     listen: str | None = None               # 음성 인식 문맥: open | yesno (상태별 endpoint)
@@ -40,7 +39,7 @@ class Act:
 
     def describe(self) -> dict[str, Any]:
         out: dict[str, Any] = {"act": self.name}
-        for key in ("say", "screen", "overlay", "motion", "gesture", "glance", "gaze", "posture", "led", "plan",
+        for key in ("say", "screen", "overlay", "motion", "gesture", "glance", "gaze", "posture", "plan",
                     "listen", "notice"):
             value = getattr(self, key)
             if value:

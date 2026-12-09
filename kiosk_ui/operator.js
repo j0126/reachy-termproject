@@ -30,7 +30,7 @@
   };
   const STATES = ["IDLE", "GREET", "MENU", "OFFER_HELP", "RECOMMEND", "SOLD_OUT", "OPTIONS", "CART",
                   "PAY_WAIT_CARD", "PAY_PROCESSING", "PAY_REMOVE_CARD", "DONE"];
-  const FEATURES = [["motion", "모션"], ["gaze", "시선"], ["status_strip", "상태 스트립"], ["slot_led", "슬롯 LED"]];
+  const FEATURES = [["motion", "모션"], ["gaze", "시선"], ["status_strip", "상태 스트립"]];
   const IMPROVEMENTS = [["invite", "호객·접근 의도"], ["attention", "주의 방향"], ["backchannel", "백채널"],
                         ["context_talk", "날씨 인사"], ["auto_staff", "반복 실패 시 직원 호출"]];
 
