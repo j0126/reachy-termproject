@@ -236,7 +236,7 @@ def test_short_answers_are_not_dropped_by_the_voice_detector(cfg) -> None:
 
 
 def test_face_direction_waits_for_the_late_video_after_the_head_moves(cfg) -> None:
-    np = pytest.importorskip("numpy")
+    pytest.importorskip("numpy")
     pytest.importorskip("reachy_mini")
     from test_vision import make, rot_y
 

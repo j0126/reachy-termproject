@@ -89,6 +89,7 @@ class BehaviorManager:
         self._task: asyncio.Task[Any] | None = None
         self._side: set[asyncio.Task[Any]] = set()
         self._side_speech: set[asyncio.Task[Any]] = set()
+        self._speech_tail: asyncio.Task[Any] | None = None  # 마지막으로 줄 세운 말 (다음 말은 이 뒤에)
         self._gaze_off_until = 0.0
         self._idle_enabled = False
         self._plan: tuple[str, dict[str, Any]] | None = None  # 마지막 계획 (언어를 바꾸면 다시 씀)
@@ -152,12 +153,17 @@ class BehaviorManager:
             self._task = asyncio.create_task(self._run(act, use_motion, screen_new=screen_new))
             return
         previous = self._task if act.say else None
+        tail = self._speech_tail
+        if act.say and tail is not None and not tail.done():
+            # 앞서 줄 선 말이 있으면 그 뒤에 (둘 다 지금 작업만 기다리면 합성이 먼저 끝난 말이 먼저 나와 순서가 바뀔 수 있었다)
+            previous = tail
         task = asyncio.create_task(self._run(act, use_motion, previous, screen_new=screen_new))
         self._side.add(task)
         task.add_done_callback(self._side.discard)
         if act.say:
             self._side_speech.add(task)
             task.add_done_callback(self._side_speech.discard)
+            self._speech_tail = task
 
     def set_idle(self, enabled: bool) -> None:
         self._idle_enabled = enabled

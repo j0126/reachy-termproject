@@ -12,7 +12,8 @@ assets/tts_cache/
 .env
 pi_agent/kiosk.env
 pi_agent/brain_host.last*
-dist/
+# 이 PC 전용 설정 (로봇 IP, 배치 보정): 시작 메뉴 'IP 설정'과 tools/spike_connection.py가 씀
+config/local.toml
 # 이 PC 전용 Claude Code 설정(로컬 경로가 들어 있음)
 .claude/
 # 제안서 발표 자료: 공개 저장소에는 올리지 않음 (팀원 이름 포함, 실행에 불필요)

@@ -44,8 +44,7 @@ PACKAGES = [
     ("gstreamer-bundle", True, None, ("windows", "mac")), ("PyGObject", True, None, ("linux",)),
 ]
 CUDA_PACKAGES = ("nvidia-cublas-cu12", "nvidia-cudnn-cu12")
-INSTALL_HINT = {"windows": "start_windows.bat setup", "mac": "start_mac.command 의 1) 설치",
-                "linux": "./start_linux.sh setup"}
+INSTALL_HINT = {os_name: "시작 메뉴 1) 설치 다시 실행" for os_name in ("windows", "mac", "linux")}
 FIREWALL_HINT = {
     "windows": "처음 실행 때 Windows 방화벽 창에서 '개인 네트워크 허용'",
     "mac": "시스템 설정 > 네트워크 > 방화벽에서 Python 수신 허용, 처음 로봇 연결 때 '로컬 네트워크' 접근 허용 (macOS 15+)",
@@ -305,7 +304,7 @@ def check_network(r: Report, cfg: dict[str, Any]) -> str:
         r.add("net", "WARN", "이 PC의 네트워크 IP를 찾지 못함", "공유기(또는 핫스팟)에 연결돼 있는지 확인")
     elif same is False:
         r.add("net", "WARN", f"이 PC {ip} ↔ 로봇 {robot}: 다른 네트워크",
-              "같은 공유기·핫스팟에 연결하거나, 로봇 IP가 바뀌었으면 --robot-host / config [robot] host")
+              "같은 공유기·핫스팟에 연결하거나, 로봇 IP가 바뀌었으면 시작 메뉴 4) IP 설정")
     else:
         r.add("net", "OK", f"이 PC의 IP {ip}" + (f" (로봇 {robot}과 같은 네트워크)" if same else ""),
               f"Pi 4 pi_agent/kiosk.env의 BRAIN_HOST={ip}")
@@ -334,7 +333,7 @@ def check_robot(r: Report, cfg: dict[str, Any], fix_media: bool) -> bool:
             status = http_json(f"{base}/api/daemon/status", timeout=3.0)
         except Exception as exc:  # noqa: BLE001
             r.add("robot", "FAIL", "로봇 daemon에 연결할 수 없음",
-                  f"{type(exc).__name__}: IP(config [robot] host 또는 --robot-host), 같은 공유기, 로봇 전원 확인")
+                  f"{type(exc).__name__}: 로봇 전원, 같은 공유기인지, 로봇 IP 확인 (시작 메뉴 4) IP 설정에서 자동으로 찾기)")
             return False
         times.append((time.perf_counter() - t0) * 1000)
     s = status or {}
@@ -376,7 +375,7 @@ def check_robot(r: Report, cfg: dict[str, Any], fix_media: bool) -> bool:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Reachy Café 데스크톱 사전 점검 (로봇은 읽기만)")
     parser.add_argument("--config", action="append", default=[], help="덮어쓸 TOML")
-    parser.add_argument("--robot-host", help="로봇 IP (기본: config robot.host / REACHY_HOST)")
+    parser.add_argument("--robot-host", help="로봇 IP (기본: 시작 메뉴 'IP 설정'에서 저장한 값, 없으면 config/default.toml)")
     parser.add_argument("--no-robot", action="store_true", help="로봇 확인 생략")
     parser.add_argument("--load-models", action="store_true", help="Whisper·Supertonic·MediaPipe·VAD를 실제로 실행")
     parser.add_argument("--fix-media", action="store_true", help="로봇 카메라·오디오가 해제돼 있으면 다시 잡음")
@@ -406,8 +405,7 @@ def main(argv: list[str] | None = None) -> int:
                               indent=2), encoding="utf-8")
     fails, warns = r.count("FAIL"), r.count("WARN")
     print(f"\n결과: FAIL {fails}, WARN {warns} → {out}")
-    nxt = {"windows": "start_windows.bat spike", "mac": "start_mac.command 의 3) 연결 점검",
-           "linux": "./start_linux.sh spike"}[OS]
+    nxt = "시작 메뉴 3) 키오스크 실행"
     if fails:
         print("FAIL 항목을 먼저 고친 뒤 다시 실행하세요.")
     elif robot_ok:

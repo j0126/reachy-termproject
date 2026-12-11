@@ -4,7 +4,7 @@
   vendor/hw3/   ← hw3/reachy-hw3-main/ reachy_s2s/ (VAD·ASR·TTS·오디오), config/ (HW3에서 검증한 설정)
   models/face_landmarker.task ← HW2(reachy-chamchamcham) 얼굴 모델 (MediaPipe)
 
-원본 HW 폴더는 읽기만 한다. 무엇을 가져오고 무엇을 빼는지(캐시·.env·egg-info)는 tools/make_bundle.py와 같다.
+원본 HW 폴더는 읽기만 한다. 가져오는 것은 HW_PARTS, 빼는 것(캐시·.env·egg-info)은 SKIP_DIRS·SKIP_FILES.
 HW 코드가 바뀌면 다시 실행한다 (vendor/를 지우고 새로 복사):
 
   .venv\\Scripts\\python -X utf8 tools\\vendor_hw.py
@@ -14,15 +14,26 @@ HW 코드가 바뀌면 다시 실행한다 (vendor/를 지우고 새로 복사):
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import shutil
-import sys
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+HW_PARTS = {
+    "reachy_hw4": ["reachy_motion", "motions", "pyproject.toml", "README.md"],
+    "hw3/reachy-hw3-main": ["reachy_s2s", "config", "pyproject.toml", "README.md", "TROUBLESHOOTING.md"],
+}
+SKIP_DIRS = {".venv", "venv", "__pycache__", ".pytest_cache", ".git", ".idea", ".vscode", ".claude", "logs", "state",
+             "dist", "results", "node_modules", "tts_cache"}
+SKIP_FILES = ["*.pyc", "*.pyo", ".env", "kiosk.env", "*.pptx", "*.task", "Thumbs.db", ".DS_Store", "*.egg-info"]
 
-from tools.make_bundle import HW_PARTS, skipped  # noqa: E402
+
+def skipped(rel: Path) -> bool:
+    if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in rel.parts[:-1]):
+        return True
+    return any(fnmatch.fnmatch(rel.name, pattern) for pattern in SKIP_FILES)
+
 
 VENDOR = ROOT / "vendor"
 FACE_TARGET = ROOT / "models" / "face_landmarker.task"

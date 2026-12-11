@@ -12,8 +12,14 @@
     "speech.start": "sense", "speech.utterance": "sense", touch: "sense", card: "sense", "human.cues": "sense",
     nlu: "interp", "human.state": "interp",
     "fsm.state": "decide", "rec.suggest": "decide", "rec.reject": "decide", "order.item": "decide", "cart.add": "decide",
-    act: "act", say: "act", "robot.motion": "act", "robot.gesture": "act", "robot.glance": "act",
+    act: "act", say: "act", "robot.motion": "act", "robot.motion_started": "act", "robot.gesture": "act",
+    "robot.glance": "act",
   };
+  // 모션 기록: mock 로봇은 robot.motion·motion_done (motion 필드), 실제 로봇은 robot.motion_started·finished… (key = "이름:변형").
+  // 예전에는 mock 형식만 읽어 실제 로봇에서는 "undefined · 라벨"이 뜨고 (끝)이 나오지 않았다
+  const MOTION_END = new Set(["robot.motion_done", "robot.motion_cancel", "robot.motion_finished", "robot.motion_cancelled",
+                              "robot.motion_preempted", "robot.motion_rejected", "robot.motion_failed"]);
+  const motionName = (rec) => rec.motion || String(rec.key || "").split(":")[0] || "-";
 
   const $ = (id) => document.getElementById(id);
   let ws = null, retry = 0, faces = [], primary = null, observeTimer = null;
@@ -99,13 +105,13 @@
       pulse("cardTalk");
     } else if (rec.kind === "fsm.state") {
       pulse("cardDecide");
-    } else if (rec.kind === "robot.motion") {
-      $("motion").textContent = rec.motion;
+    } else if (rec.kind === "robot.motion" || rec.kind === "robot.motion_started") {
+      $("motion").textContent = motionName(rec);
       pulse("cardAct");
     } else if (rec.kind === "robot.motion_label") {
-      $("motion").textContent = `${rec.motion} · ${rec.label}`;
-    } else if (rec.kind === "robot.motion_done" || rec.kind === "robot.motion_cancel") {
-      $("motion").textContent = `${rec.motion} (끝)`;
+      $("motion").textContent = `${motionName(rec)} · ${rec.label}`;
+    } else if (MOTION_END.has(rec.kind)) {
+      $("motion").textContent = `${motionName(rec)} (끝)`;
     } else if (rec.kind === "robot.gesture") {
       $("gesture").textContent = rec.gesture;
       pulse("cardAct");

@@ -31,4 +31,6 @@ echo "[5/5] 화면 보호기 끄기"
 sudo raspi-config nonint do_blanking 1 || echo "  raspi-config → Display Options → Screen Blanking → No 로 직접 꺼 주세요"
 
 echo
-echo "완료. $DIR/kiosk.env 의 BRAIN_HOST를 두뇌 PC IP로 고친 뒤 재부팅하세요 (유선·무선 IP가 다르면 쉼표로 둘 다): sudo reboot"
+echo "완료. 재부팅하세요: sudo reboot"
+echo "두뇌 PC는 같은 공유기 안에서 스스로 찾습니다 (10초 안팎). 더 빨리 붙게 하려면 $DIR/kiosk.env 의 BRAIN_HOST에"
+echo "두뇌 PC IP를 적으세요 (두뇌 PC 시작 메뉴 '4) IP 설정'에 나옴, 유선·무선 IP가 다르면 쉼표로 둘 다)."

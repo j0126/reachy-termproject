@@ -131,11 +131,16 @@ def create_app(hub: Hub, bus: EventBus, ui_dir: Path, camera: Any = None) -> Fas
         finally:
             hub.pi_kiosks.discard(ws)
 
+    def device_closed() -> None:
+        # 에이전트가 다시 붙은 뒤에 옛 연결이 늦게 닫히면(서버의 핑 시간 초과가 에이전트보다 길다) 끊김으로 보지 않는다.
+        # 예전: 그 뒤 결제마다 '카드 슬롯이 안 돼요, 화면으로 결제해 주세요'가 나올 수 있었다
+        if hub.count("device") == 0:
+            bus.publish("device", state="disconnected")
+
     @app.websocket("/ws/device")
     async def ws_device(ws: WebSocket) -> None:
         await session("device", ws, from_device,
-                      on_open=lambda: bus.publish("device", state="connected"),
-                      on_close=lambda: bus.publish("device", state="disconnected"))
+                      on_open=lambda: bus.publish("device", state="connected"), on_close=device_closed)
 
     @app.websocket("/ws/operator")
     async def ws_operator(ws: WebSocket) -> None:

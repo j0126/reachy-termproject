@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
+import reachy_cafe.config as config_module
 from reachy_cafe.behavior.acts import Act
 from reachy_cafe.bus import Event
 from reachy_cafe.config import CONFIG_DIR, load_config
@@ -12,8 +14,17 @@ from reachy_cafe.dialogue.menu import Menu, OrderCounter
 from reachy_cafe.dialogue.nlu import NLU
 from reachy_cafe.robot.hwpaths import ensure_hw_paths
 
-# HW3·HW4 코드를 설치하지 않은 환경(데스크톱 묶음)에서도 config [hw] 폴더에서 불러와 로봇 모듈 테스트가 돌게 한다
+# HW3·HW4 코드를 설치하지 않은 환경에서도 config [hw] 폴더(기본 vendor/)에서 불러와 로봇 모듈 테스트가 돌게 한다
 ensure_hw_paths(load_config(env={}))
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_local_config(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """이 PC의 config/local.toml(로봇 IP·배치 보정)이 테스트에 섞이지 않게, 없는 임시 경로로 바꿔 둔다."""
+    patch = pytest.MonkeyPatch()
+    patch.setattr(config_module, "LOCAL_CONFIG", tmp_path_factory.mktemp("local_config") / "local.toml")
+    yield
+    patch.undo()
 
 
 @pytest.fixture

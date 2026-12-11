@@ -1,4 +1,4 @@
-"""설정 로딩: config/default.toml 위에 덮어쓰기 파일을 차례로 합치고, 환경 변수를 적용한다."""
+"""설정 로딩: config/default.toml 위에 이 PC 전용 config/local.toml과 덮어쓰기 파일을 차례로 합치고, 환경 변수를 적용한다."""
 
 from __future__ import annotations
 
@@ -31,22 +31,29 @@ def _resolve(path: str | Path) -> Path:
 
 
 def load_config(*overlays: str | Path, env: Mapping[str, str] | None = None) -> dict[str, Any]:
-    """기본 설정 + 덮어쓰기 파일들 + REACHY_HOST 환경 변수."""
+    """기본 설정 → config/local.toml(있으면) → 덮어쓰기 파일들 → REACHY_HOST 환경 변수 (뒤가 앞을 덮는다)."""
     env = os.environ if env is None else env
     with DEFAULT_CONFIG.open("rb") as f:
         cfg: dict[str, Any] = tomllib.load(f)
-    for overlay in overlays:
-        with _resolve(overlay).open("rb") as f:
-            cfg = deep_merge(cfg, tomllib.load(f))
+    local = [LOCAL_CONFIG] if LOCAL_CONFIG.is_file() else []
+    for path in [*local, *(_resolve(o) for o in overlays)]:
+        with path.open("rb") as f:
+            try:
+                cfg = deep_merge(cfg, tomllib.load(f))
+            except tomllib.TOMLDecodeError as exc:
+                raise ValueError(f"{path}: 설정 파일 형식 오류 ({exc}). 고치거나 지우세요") from exc
     host = env.get("REACHY_HOST")
     if host:
         cfg["robot"]["host"] = host
     return cfg
 
 
-CALIBRATION_FILE = CONFIG_DIR / "calibration.toml"
-_CALIBRATION_HEADER = ("# 데스크톱에서 실제 로봇으로 잰 값 (tools/spike_connection.py가 씀, 손으로 고쳐도 됨)\n"
-                       "# 실행: .venv\\Scripts\\python -X utf8 -m reachy_cafe --config config/calibration.toml\n")
+# 이 PC에서만 쓰는 값: 로봇 IP(시작 메뉴 'IP 설정', tools/ip_setup.py)와 배치 보정(tools/spike_connection.py).
+# load_config가 기본 설정 위에 자동으로 읽는다. git에는 올리지 않는다 (.gitignore)
+LOCAL_CONFIG = CONFIG_DIR / "local.toml"
+CALIBRATION_FILE = LOCAL_CONFIG  # 예전 이름 (보정 값도 같은 파일에)
+_LOCAL_HEADER = ("# 이 PC에서만 쓰는 설정 (git에 올리지 않음). 시작 메뉴 'IP 설정'과 tools/spike_connection.py가 쓴다.\n"
+                 "# 키오스크·사전 점검이 config/default.toml 위에 자동으로 읽는다. 손으로 고쳐도 되고, 지우면 기본값으로 돌아간다.\n")
 
 
 def _toml_value(value: Any) -> str:
@@ -61,15 +68,18 @@ def _toml_value(value: Any) -> str:
     raise TypeError(f"unsupported TOML value: {value!r}")
 
 
-def write_overlay(updates: Mapping[str, Mapping[str, Any]], path: str | Path = CALIBRATION_FILE) -> Path:
-    """덮어쓰기 TOML([섹션] 키 = 값, 한 단계만)에 updates를 합쳐 쓴다. 기존 값은 유지하고 같은 키만 바꾼다."""
-    target = Path(path)
+def write_overlay(updates: Mapping[str, Mapping[str, Any]], path: str | Path | None = None) -> Path:
+    """덮어쓰기 TOML([섹션] 키 = 값, 한 단계만)에 updates를 합쳐 쓴다. 기존 값은 유지하고 같은 키만 바꾼다.
+
+    path를 주지 않으면 이 PC 전용 config/local.toml.
+    """
+    target = Path(path) if path is not None else LOCAL_CONFIG
     current: dict[str, Any] = {}
     if target.is_file():
         with target.open("rb") as f:
             current = tomllib.load(f)
     merged = deep_merge(current, {k: dict(v) for k, v in updates.items()})
-    lines = [_CALIBRATION_HEADER.rstrip("\n")]
+    lines = [_LOCAL_HEADER.rstrip("\n")]
     for section, values in merged.items():
         if not isinstance(values, Mapping):
             raise TypeError(f"top-level key {section!r} must be a section")
