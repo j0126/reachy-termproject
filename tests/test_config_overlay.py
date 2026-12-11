@@ -19,4 +19,4 @@ def test_overlay_merges_and_loads(tmp_path):
     assert cfg["robot"]["screen_point"] == [0.2, 0.25, -0.1]
     assert cfg["vision"]["screen_yaw_sign"] == -1.0
     assert cfg["robot"]["host"] == "192.168.0.15"  # 나머지는 기본값 그대로
-    assert path.read_text(encoding="utf-8").startswith("# 데스크톱에서 실제 로봇으로 잰 값")
+    assert path.read_text(encoding="utf-8").startswith("# 이 PC에서만 쓰는 설정")

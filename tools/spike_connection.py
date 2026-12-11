@@ -10,7 +10,7 @@
   6 motion   화면 쪽 시선 → Aha! 모션 + 효과음 + 동시에 TTS (카메라·오디오가 도는 중에), 라벨 시각·틱 지연
   7 aim      (--aim) 로봇이 화면 가운데·카드 슬롯을 보도록 목표점을 키보드로 옮김 → [robot] screen_point·slot_point
   8 calibrate (--calibrate) 로봇을 볼 때 / 화면을 볼 때 yaw·pitch → [vision] 부호·임계값 추천
-  보정 값(aim·calibrate·모션 단계에서 잰 라벨 지연)은 config/calibration.toml에 합쳐 저장 (--no-save로 끔)
+  보정 값(aim·calibrate·모션 단계에서 잰 라벨 지연)은 이 PC 설정 config/local.toml에 합쳐 저장 (--no-save로 끔)
 
 실행 (로봇 전원·네트워크 확인 후, 로봇이 움직이므로 주변을 비우고):
   .venv\\Scripts\\python -X utf8 tools\\spike_connection.py
@@ -31,8 +31,6 @@ import time
 import traceback
 from pathlib import Path
 from typing import Any
-
-import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -80,7 +78,7 @@ class Spike:
         self.rec = Recorder()
         self.motion_events: list[dict[str, Any]] = []
         self.sound_log: list[tuple[float, str]] = []
-        self.calibration: dict[str, dict[str, Any]] = {}  # config/calibration.toml에 합쳐 쓸 값
+        self.calibration: dict[str, dict[str, Any]] = {}  # config/local.toml에 합쳐 쓸 값
 
     # ---- 공통 ----------------------------------------------------------------
     def step(self, name: str, fn) -> None:
@@ -360,7 +358,7 @@ class Spike:
                    "screen_yaw_min_deg": round(max(8.0, abs(dyaw) * 0.5), 1),
                    "screen_pitch_down_deg": round(max(8.0, abs(dpitch) * 0.5), 1),
                    "look_robot_deg": round(max(8.0, min(abs(dyaw), abs(dpitch) if abs(dpitch) > 5 else 99) * 0.4), 1)}
-        print("  [vision] 추천 값 (config/calibration.toml에 저장):")
+        print("  [vision] 추천 값 (config/local.toml에 저장):")
         for k, v in suggest.items():
             print(f"    {k} = {v}")
         self.calibration.setdefault("vision", {}).update(suggest)
@@ -402,7 +400,7 @@ class Spike:
             path = write_overlay(self.calibration, *( [self.args.calibration_file] if self.args.calibration_file else []))
             self.report["calibration"] = {"file": str(path), **self.calibration}
             print(f"\n보정 값 저장: {path}")
-            print("  키오스크 실행: .venv\\Scripts\\python -X utf8 -m reachy_cafe --config config/calibration.toml")
+            print("  키오스크 실행: 시작 메뉴 3) 키오스크 실행 (config/local.toml은 자동으로 읽힘)")
         out = ROOT / "logs" / f"spike_{time.strftime('%Y%m%d_%H%M%S')}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(self.report, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
@@ -419,8 +417,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip", action="append", default=[], choices=STEPS[1:], help="건너뛸 단계")
     parser.add_argument("--calibrate", action="store_true", help="주의 방향(yaw/pitch) 보정 단계 추가")
     parser.add_argument("--aim", action="store_true", help="화면·카드 슬롯 위치를 로봇 시선으로 맞추는 단계 추가")
-    parser.add_argument("--no-save", action="store_true", help="보정 값을 config/calibration.toml에 쓰지 않음")
-    parser.add_argument("--calibration-file", default=None, help="보정 값을 쓸 파일 (기본 config/calibration.toml)")
+    parser.add_argument("--no-save", action="store_true", help="보정 값을 config/local.toml에 쓰지 않음")
+    parser.add_argument("--calibration-file", default=None, help="보정 값을 쓸 파일 (기본 config/local.toml)")
     parser.add_argument("--no-wake", action="store_true", help="연결 후 wake_up 동작 생략")
     parser.add_argument("--yes", action="store_true", help="확인 질문 없이 진행 (소리 확인은 성공으로 간주)")
     args = parser.parse_args(argv)

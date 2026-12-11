@@ -9,8 +9,8 @@
     BRAIN_HOST=192.168.0.10  BRAIN_PORT=8000  CARD_GPIO=17
 
 두뇌 PC(노트북)는 유선·무선 IP가 다르다. BRAIN_HOST에 쉼표로 여러 개를 적으면 동시에 붙어 보고 먼저 붙은 쪽을 쓴다.
-마지막으로 붙은 IP는 brain_host.last에 남기고 다음에도 같이 시도한다. 목록에 없는 IP로 바뀌면 start_kiosk.sh가
-같은 대역을 훑어 찾아 이 파일에 적어 주므로, 에이전트는 몇 초 안에 그 IP로 붙는다.
+마지막으로 붙은 IP는 brain_host.last에 남기고 다음에도 같이 시도한다. BRAIN_HOST가 비었거나 목록에 없는 IP로
+바뀌면 start_kiosk.sh가 같은 대역을 훑어 찾아 이 파일에 적어 주므로, 에이전트는 몇 초 안에 그 IP로 붙는다.
 """
 
 from __future__ import annotations
@@ -161,7 +161,8 @@ async def run(args: argparse.Namespace) -> None:
     await asyncio.sleep(io.settle_s)  # 입력이 자리 잡기 전에는 상태를 읽지 않는다 (GpioIO.settle_s 설명)
     hosts = parse_hosts(args.host)
     last_file: Path | None = getattr(args, "last_file", None)
-    print(f"카드 슬롯 에이전트 → {', '.join(hosts)} (포트 {args.port}, /ws/device)", flush=True)
+    print(f"카드 슬롯 에이전트 → {', '.join(hosts) or '두뇌 PC 자동 찾기 (BRAIN_HOST 비어 있음)'}"
+          f" (포트 {args.port}, /ws/device)", flush=True)
 
     async def open_one(host: str) -> Any:
         return await websockets.connect(f"ws://{host}:{args.port}/ws/device",
@@ -177,7 +178,8 @@ async def run(args: argparse.Namespace) -> None:
         try:
             ws, host = await connect_first(targets, open_one)
         except (OSError, asyncio.TimeoutError, websockets.WebSocketException) as exc:
-            print(f"두뇌 PC에 연결 안 됨 ({', '.join(targets)}: {type(exc).__name__}). {delay:.0f} s 뒤 다시…", flush=True)
+            where = ", ".join(targets) or "주소 아직 모름, 키오스크 화면(start_kiosk.sh)이 같은 대역에서 찾는 중"
+            print(f"두뇌 PC에 연결 안 됨 ({where}: {type(exc).__name__}). {delay:.0f} s 뒤 다시…", flush=True)
             await asyncio.sleep(delay)
             delay = min(RETRY_MAX_S, delay * 1.5)
             continue

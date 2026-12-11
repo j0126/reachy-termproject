@@ -212,8 +212,11 @@ _JOIN_SUFFIX = re.compile(r"^(.+?)(이랑|랑|하고|와|과|에)$")
 _QTY_TOKEN = re.compile(r"^(?:하나|둘|셋|넷|다섯)$|^(?:한|두|세|네|다섯|[1-9])(?:잔|개|컵)$")  # 메뉴 뒤 수량 낱말 (여기서 나눈다)
 # 여러 메뉴에 공통인 옵션: "다 아이스로", "둘 다 따뜻하게", "모두 라지로", "both hot"
 _SHARED_OPT_RE = re.compile(r"(?:둘\s*다|모두|전부|(?<![가-힣])다)\s*(아이스|차갑|시원|따뜻|따듯|뜨겁|핫|라지|큰|레귤러|작은)"
-                            r"|(?:both|all)\s+(hot|iced|ice|cold|large|regular|small)")
+                            r"|\b(?:both|all)\s+(hot|iced|ice|cold|large|regular|small)")
 _SHARED_RE = re.compile(r"^(?:둘다|다|모두|전부|both|all)")  # 메뉴 없는 조각이 이 말로 시작하면 모든 메뉴의 옵션 ("다 아이스로", "both hot")
+# 여러 메뉴 뒤의 "둘 다"는 '두 잔'이 아니라 '모두'다: "아메리카노랑 라떼 둘 다 아이스" (예전: 라떼 2잔). 앞 메뉴에 수량을
+# 말했으면("아메리카노 하나랑 라떼 둘 다 아이스로") 라떼 두 잔일 수도 있어 예전대로 둔다. "다른·다음·다시"는 빼고
+_BOTH_RE = re.compile(r"(?<![가-힣])둘\s*다(?![른음시])")
 _QTY_STEM = re.compile(r"^(?:한|두|세|네|다섯|하나|둘|셋|넷|[1-9])?(?:잔|개|컵)?$|^(?:하나|둘|셋|넷)$")
 # 메뉴를 비교하는 질문("딸기랑 바닐라 중에 뭐가 나아요?")은 여러 잔 주문이 아니다
 _QUESTION = ["뭐가", "뭐야", "뭐예요", "어떤게", "어떤거", "어때", "중에", "which", "what", "better"]
@@ -488,8 +491,9 @@ class NLU:
             _start, _end, item_id, alias = mentions[0]
             item = self.menu.get(item_id)
             alias_temp = item.alias_options.get(alias, {}).get("temp") if item else None
-            entry = {"item": item_id, "qty": self._qty_spoken(chunk_norm, comp, True), "temp": alias_temp or temp,
-                     "size": size, "notes": notes}
+            qty_norm = chunk_norm if any(e["qty"] for e in entries) else _BOTH_RE.sub(" ", chunk_norm)
+            entry = {"item": item_id, "qty": self._qty_spoken(qty_norm, compact(qty_norm), True),
+                     "temp": alias_temp or temp, "size": size, "notes": notes}
             if entries and entry["qty"] is None and entry == {**entries[-1], "qty": None}:
                 # 같은 메뉴 이름만 되풀이 ("Einspänner, Einspänner."): 못 알아들을까 봐 다시 말한 것이지 두 잔이 아니다.
                 # 예전에는 두 번째가 줄에 남아 다른 메뉴를 담은 뒤 품절 안내가 한 번 더 나왔다 (11/30 실제 로봇)

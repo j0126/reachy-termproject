@@ -98,7 +98,8 @@ class App:
         except Exception as exc:  # noqa: BLE001 - 연결 실패 (IP·전원·네트워크)
             self.log.log("error", where="robot.connect", error=f"{type(exc).__name__}: {exc}",
                          robot_host=self.cfg["robot"]["host"])
-            print(f"  로봇 연결 실패: {exc}\n  → mock 로봇으로 계속합니다 (얼굴은 오퍼레이터 패널 프리셋 사용)")
+            print(f"  로봇 연결 실패: {exc}\n  → mock 로봇으로 계속합니다 (얼굴은 오퍼레이터 패널 프리셋 사용)\n"
+                  "  로봇 IP가 바뀌었으면 Ctrl+C로 끄고 시작 메뉴 4) IP 설정에서 찾으세요")
             self.robot, self.robot_label = MockRobot(self.log), "mock (connect failed)"
             self.behavior.robot = self.robot
             self.behavior.status(robot=self.robot_label)
@@ -187,6 +188,8 @@ class App:
         print(f"Reachy Café 실행 중 (로봇: {self.robot_label}, 로봇 IP 설정: {self.cfg['robot']['host']})")
         print(f"  키오스크 화면   http://{ip}:{port}/kiosk   (Pi 4의 BRAIN_HOST={ip})")
         print(f"  오퍼레이터 패널 http://localhost:{port}/operator")
+        print(f"  청중 화면       http://localhost:{port}/stage")
+        print("  끝내기: 이 창에서 Ctrl+C")
         if self.log.path:
             print(f"  이벤트 로그     {self.log.path}")
         workers = [asyncio.create_task(self._dispatch()), asyncio.create_task(self._ticker())]
@@ -195,7 +198,12 @@ class App:
         finally:
             for task in workers:
                 task.cancel()
-            await self._close_robot()
+            closing = asyncio.ensure_future(self._close_robot())
+            try:
+                await asyncio.shield(closing)
+            except asyncio.CancelledError:
+                # Ctrl+C: uvicorn이 끝나며 신호를 다시 보내 asyncio.run이 이 작업을 취소한다. 로봇 정리와 기록은 끝까지 마친다
+                await closing
             self.log.log("app.stop")
             self.log.close()
 
@@ -287,13 +295,16 @@ class App:
                 self.estimator.note_input(now)
                 self.behavior.status(heard=str(event.get("text", "")), activity="thinking")
         elif kind == "vision.faces":
-            faces = [Face.from_dict(raw) for raw in event.get("faces", [])]
-            self.estimator.update_faces(faces, now)
+            # 오퍼레이터가 얼굴 프리셋을 골랐으면 카메라 대신 그것만 쓴다 (둘이 섞이면 빈 프레임마다 '손님 발견'이 처음부터 다시 셌다)
+            if not self.use_sim_faces:
+                faces = [Face.from_dict(raw) for raw in event.get("faces", [])]
+                self.estimator.update_faces(faces, now)
         elif kind == "operator":
             self._operator(event.data, now)
         elif kind == "device":
             self.behavior.status(device=event.get("state"))
-            self.fsm.on_device(event.get("state"), now)  # 결제 중에 카드 슬롯이 끊기면 바로 화면 결제 안내
+            # 결제 중에 카드 슬롯이 끊기면 바로 화면 결제 안내, 다시 붙으면(hello) 그사이 바뀐 카드 상태를 맞춘다
+            self.fsm.on_device(event.get("state"), now, card=event.get("card"))
 
     def _log_mic(self, now: float) -> None:
         """30 s마다 마이크 소리 상태를 기록 (tools/motion_audit.py의 mic_audio 항목)."""

@@ -329,10 +329,17 @@ class InteractionManager:
         if self.state in AWAITING:
             self.awaiting_since = now
 
-    def on_device(self, state: str | None, now: float) -> None:
-        """카드 슬롯 에이전트(Pi 4) 연결 상태. 결제 대기 중에 끊기면 바로 화면 결제를 안내한다."""
+    def on_device(self, state: str | None, now: float, card: str | None = None) -> None:
+        """카드 슬롯 에이전트(Pi 4) 연결 상태. 결제 대기 중에 끊기면 바로 화면 결제를 안내한다.
+
+        card: 에이전트가 (다시) 붙으며 hello로 알리는 지금 카드 상태. 끊겨 있던 사이 카드를 빼거나 넣은 이벤트는 오지 않으므로
+        여기서 맞춘다 (예전: 결제 뒤 잠깐 끊긴 사이 카드를 빼면 '카드를 빼 주세요'에 머물러 다음 손님도 막혔다)
+        """
         if state in ("connected", "hello"):
             self.device_lost = False
+            if state == "hello" and card in ("in", "out") and (card == "in") != self.card_in:
+                self.log.log("card.resync", card=card, state=str(self.state))
+                self._on_card(card, now)
         elif state == "disconnected":
             self.device_lost = True
             if self.state == S.PAY_WAIT_CARD and self.overlay == Ov.NONE:
@@ -780,7 +787,7 @@ class InteractionManager:
             # 받게 되므로 LLM에 묻는다 ("카페라떼 2잔에 바닐라 라떼 1잔"이 바닐라 라떼 2잔이 됐다, 11/30 19:19)
             return None
         return {"text": text, "situation": self._situation(), "state": str(self.state),
-                "session": id(self.session), "rule": rule.name}
+                "session": self._session_key(), "rule": rule.name}
 
     def _heard_without_face(self, intent: Intent, text: str) -> bool:
         """아무도 안 보일 때(대기·일시정지) 받을 말: 카메라가 놓친 손님이 키오스크에게 한 분명한 말만.
@@ -826,9 +833,13 @@ class InteractionManager:
         if gesture:
             self._act("ack", gesture=gesture, clear_overlay=False)
 
+    def _session_key(self) -> int | None:
+        """LLM 결과가 같은 손님 것인지 볼 세션 번호. id(session)은 앞 세션이 사라진 뒤 새 세션에 같은 값이 다시 나올 수 있다."""
+        return self.session.id if self.session is not None else None
+
     def llm_request_current(self, request: dict[str, Any]) -> bool:
         """LLM을 기다리는 동안 상태가 바뀌지 않았나 (바뀌었으면 결과를 버리고 규칙으로)."""
-        return request.get("state") == str(self.state) and request.get("session") == id(self.session)
+        return request.get("state") == str(self.state) and request.get("session") == self._session_key()
 
     def _situation(self) -> str:
         """LLM에게 알려 줄 지금 상황 (로봇이 무엇을 물었나)."""
@@ -1198,6 +1209,10 @@ class InteractionManager:
 
             rest = [e for e in it.items if not in_cart(e)]
             self.log.log("options.restated", items=[e["item"] for e in it.items], skipped=len(it.items) - len(rest))
+            if not rest:
+                # 이미 담긴 메뉴만 그대로 되풀이함: 묻던 메뉴(아직 안 담김)는 두고 같은 것을 다시 묻는다 (예전: IndexError로 대답이 없었다)
+                self._options_prompt(now, reprompt=True)
+                return
             session.pending, session.queue = None, []
             if len(rest) == 1:
                 e = rest[0]

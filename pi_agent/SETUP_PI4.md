@@ -47,11 +47,21 @@ ssh <사용자>@<Pi IP> "mkdir -p ~/reachy-cafe"
 scp -r pi_agent <사용자>@<Pi IP>:~/reachy-cafe/
 ```
 
+**Pi IP 찾기**: Pi 화면에서 터미널을 열고 `hostname -I`를 치면 맨 앞에 나오는 주소 (예: `192.168.0.21`). Imager에서 정한 호스트 이름으로 `<호스트 이름>.local`을 써도 대개 된다 (예: `ssh <사용자>@<호스트 이름>.local`). 공유기 관리 페이지의 연결된 기기 목록에도 나온다.
+
 그다음 Pi에서 (SSH로 접속해도 됨):
 
 ```bash
 bash ~/reachy-cafe/pi_agent/install_pi.sh
-nano ~/reachy-cafe/pi_agent/kiosk.env      # BRAIN_HOST를 두뇌 PC IP로. 유선·무선 IP가 다르면 쉼표로 (예: 192.168.0.17,192.168.0.16)
+sudo reboot
+```
+
+**두뇌 PC IP는 적지 않아도 됩니다.** Pi가 켜지면 같은 공유기 안(Pi와 같은 대역, 예: `192.168.0.1`–`254`)에서 두뇌 PC의 키오스크 서버를 스스로 찾아 10초 안팎에 붙고, 찾은 IP를 `brain_host.last`에 기억해 다음부터 먼저 시도합니다. 카드 슬롯 에이전트도 이 파일을 읽어 같은 PC에 붙습니다.
+
+더 빨리 붙게 하고 싶을 때만 `kiosk.env`에 두뇌 PC IP를 적습니다. 적을 값은 두뇌 PC의 시작 메뉴 **4) IP 설정** 화면에 `BRAIN_HOST=...` 한 줄로 나옵니다 (유선·무선 IP가 다르면 쉼표로 여러 개).
+
+```bash
+nano ~/reachy-cafe/pi_agent/kiosk.env      # BRAIN_HOST=192.168.0.16 처럼 고치고 Ctrl+O, Enter, Ctrl+X
 sudo reboot
 ```
 
@@ -67,8 +77,11 @@ sudo reboot
 
 ## 6. 동작 확인
 
+먼저 두뇌 PC에서 키오스크를 켭니다 (시작 메뉴 3, 로봇 없이 시험하면 5). 그다음 Pi에서:
+
 ```bash
-curl http://<BRAIN_HOST>:8000/healthz          # {"ok": true, ..., "pi_kiosk": 1} ← 1이면 Pi 화면이 붙은 것
+cat /run/user/$(id -u)/reachy-kiosk.log         # "두뇌 PC 찾음: 192.168.0.16" ← 어느 PC에 붙었는지
+curl http://<두뇌 PC IP>:8000/healthz           # {"ok": true, ..., "pi_kiosk": 1} ← 1이면 Pi 화면이 붙은 것
 journalctl -u reachy-card-agent -f              # "두뇌 PC에 연결됨", 카드를 넣으면 "카드 in"
 ```
 
@@ -77,7 +90,7 @@ journalctl -u reachy-card-agent -f              # "두뇌 PC에 연결됨", 카�
 GPIO 없이 에이전트만 시험하려면 (PC에서도 가능):
 
 ```bash
-python3 card_agent.py --keyboard --host <BRAIN_HOST>   # i + Enter = 넣기, o + Enter = 빼기
+python3 card_agent.py --keyboard --host <두뇌 PC IP>   # i + Enter = 넣기, o + Enter = 빼기
 ```
 
 ## 7. 문제 해결
@@ -89,8 +102,8 @@ python3 card_agent.py --keyboard --host <BRAIN_HOST>   # i + Enter = 넣기, o +
 | 두뇌 PC에서 화면(app.js·style.css)을 고쳤는데 Pi는 그대로 | 화면은 페이지를 다시 열어야 바뀐다 → Pi 재부팅(`sudo reboot`). 서버가 `no-cache`를 보내므로 다시 열면 새 파일을 받는다 |
 | 화면 아래쪽이 잘림 | 화면은 720×1280 기준으로 맞췄다. 노트북에서 볼 때는 창을 9:16 비율로 맞춰서 확인 |
 | 화면이 하얗게 멈춤 (11/27 설치 직후 첫 부팅에서 겪음) | Chromium이 첫 페이지를 못 연 상태. `start_kiosk.sh`가 60–120초 안에 다시 띄운다. 계속되면 `cat /run/user/$(id -u)/reachy-kiosk.log`와 `tail ~/.xsession-errors`를 보고, 두뇌 PC `/healthz`의 `pi_kiosk`가 1이 되는지 확인 |
-| 화면에 "연결 중…"만 보임 | `kiosk.env`의 BRAIN_HOST, 두뇌 PC가 켜져 있는지, 두뇌 PC 방화벽에서 TCP 8000 허용 |
-| 노트북을 유선↔무선으로 바꾸니 Pi가 두뇌 PC를 못 찾음 (12/1) | 두뇌 PC IP가 바뀐 것. 두뇌 PC에서 `ipconfig`로 192.168.0.x 주소를 보고 `kiosk.env`의 BRAIN_HOST에 쉼표로 추가 (예: `192.168.0.17,192.168.0.16`). 목록에 없어도 `start_kiosk.sh`가 같은 대역을 훑어 10초 안팎에 찾고 `brain_host.last`에 기억한다 (`cat /run/user/$(id -u)/reachy-kiosk.log`에 "두뇌 PC 찾음"). 카드 에이전트도 이 파일을 읽어 몇 초 안에 붙는다 |
+| 화면에 "연결 중…"만 보임 | 두뇌 PC에서 키오스크(시작 메뉴 3 또는 5)가 켜져 있는지, Pi와 두뇌 PC가 같은 공유기인지 (두뇌 PC 시작 메뉴 4의 주소와 Pi의 `hostname -I` 앞 세 자리가 같아야 함), 두뇌 PC 방화벽에서 TCP 8000 허용 (Windows는 처음 실행 때 뜨는 방화벽 창에서 허용, 네트워크 프로필이 '공용'이면 '개인'으로). `cat /run/user/$(id -u)/reachy-kiosk.log`에 어디를 시도했는지 나온다 |
+| 노트북을 유선↔무선으로 바꾸니 Pi가 두뇌 PC를 못 찾음 (12/1) | 두뇌 PC IP가 바뀐 것. 같은 공유기면 `start_kiosk.sh`가 30초마다 대역을 다시 훑어 찾는다 (로그에 "두뇌 PC 찾음"). 기다리기 싫으면 두뇌 PC 시작 메뉴 4에 나온 `BRAIN_HOST=...`를 `kiosk.env`에 적고 `sudo reboot` |
 | 한글이 네모로 보임 | `sudo apt install fonts-noto-cjk` 후 재부팅 |
 | 메뉴 그림(이모지)이 안 보임 | `sudo apt install fonts-noto-color-emoji` |
 | 번개 모양 저전압 경고, 화면 깜빡임 | 정품 15.3 W 전원 사용 |
@@ -102,6 +115,5 @@ python3 card_agent.py --keyboard --host <BRAIN_HOST>   # i + Enter = 넣기, o +
 ## 8. 발표 직전 핫스팟으로 바꿀 때
 
 1. Pi와 로봇이 그 핫스팟에 미리 연결돼 있는지 확인한다 (Wi-Fi 설정은 IP와 별개).
-2. 핫스팟에서 받은 두뇌 PC IP로 `kiosk.env`의 `BRAIN_HOST`를 고친다 (기존 IP 뒤에 쉼표로 추가해도 됨. 고치지 않아도 같은 대역이면 훑어서 찾음).
-3. `sudo systemctl restart reachy-card-agent` 후 재부팅한다 (키오스크 화면도 새 주소로 다시 열림).
-4. 두뇌 PC 쪽은 `config/default.toml`의 `[robot] host`(또는 `REACHY_HOST`)만 로봇의 새 IP로 바꾼다.
+2. 두뇌 PC를 핫스팟에 연결하고 시작 메뉴 **4) IP 설정** → `s`(자동으로 찾기)로 로봇의 새 IP를 찾아 저장한다 (IP를 알면 직접 입력). `config/local.toml`에 저장되고 키오스크·사전 점검이 자동으로 읽는다.
+3. Pi는 고칠 것이 없다. 재부팅하면 같은 핫스팟 안의 두뇌 PC를 스스로 찾는다 (`kiosk.env`에 옛 IP가 있어도 응답이 없으면 훑는다).

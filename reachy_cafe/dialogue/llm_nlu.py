@@ -4,7 +4,7 @@
 대화 맥락으로 이런 오류를 덮었지만 규칙 NLU는 글자 그대로 쓴다. 또 "아메리카노 4잔 따뜻한 거 작은 거 라떼 시원한 거 작은 거
 3잔"처럼 이음말 없이 이어 말하는 주문은 규칙이 메뉴별로 나누지 못한다 (11/29 실제 로봇).
 
-- 서버: HW3 A0와 같은 llama.cpp llama-server + Gemma 4 E4B Q4_0 (OpenAI 호환 /v1/chat/completions), tools/llm_server.py
+- 서버: HW3 A0와 같은 llama.cpp llama-server + Gemma 4 E4B Q4_0 (OpenAI 호환 /v1/chat/completions), reachy_cafe/llm_server.py
 - 출력: JSON 스키마로 제한한 의도 하나. 메뉴 id·온도·사이즈는 메뉴 정의 안의 값만 받는다 (검증 후 Intent로 바꿈)
 - 대화 흐름(FSM)은 규칙 그대로다. 이 모듈은 Intent 하나를 돌려줄 뿐이고, 실패·시간 초과면 None (규칙 결과를 쓴다)
 """
